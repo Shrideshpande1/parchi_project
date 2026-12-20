@@ -1,0 +1,9 @@
+node_modules/
+.env
+.env.*
+!.env.example
+*.log
+coverage/
+
+# e2e tokens
+tests/.e2e.json

@@ -1,0 +1,94 @@
+import { useRef, useState } from 'react';
+import { Icon } from './ui/Icon.jsx';
+import { uploadPhoto, thumb } from '../lib/photos.js';
+import { toastError } from '../store/uiStore.js';
+
+/**
+ * Opens the camera straight away on a phone (capture="environment"), crops to
+ * a square and uploads to Cloudinary, then reports back the stored URL.
+ */
+export function PhotoPicker({ value, onChange, kind = 'item', size = 'lg', label, hint }) {
+  const input = useRef(null);
+  const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState(0);
+
+  const dims = { sm: 'w-20 h-20', lg: 'w-24 h-24' }[size];
+
+  async function handle(e) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setBusy(true);
+    setProgress(0);
+    try {
+      const url = await uploadPhoto(file, { kind, onProgress: setProgress });
+      onChange(url);
+    } catch (err) {
+      toastError(err);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="flex items-center gap-gutter-lg">
+      <button
+        type="button"
+        onClick={() => input.current?.click()}
+        aria-label={label || 'Change photo'}
+        className={`relative ${dims} rounded-lg overflow-hidden shrink-0
+          bg-light-surface-container dark:bg-dark-surface-container
+          border border-light-outline-variant dark:border-dark-outline-variant`}
+      >
+        {value ? (
+          <img src={thumb(value, 240)} alt="" className="w-full h-full object-cover" />
+        ) : (
+          <span className="w-full h-full flex items-center justify-center">
+            <Icon name="add_a_photo" size={28} className="text-saffron" />
+          </span>
+        )}
+
+        {busy && (
+          <span className="absolute inset-0 bg-light-scrim/60 flex items-center justify-center text-white font-mono text-mono-sm">
+            {progress}%
+          </span>
+        )}
+
+        <span className="absolute bottom-1 right-1 w-7 h-7 rounded-full bg-saffron text-on-saffron flex items-center justify-center shadow-sm">
+          <Icon name="photo_camera" size={16} />
+        </span>
+      </button>
+
+      <div className="flex flex-col gap-gutter-sm flex-1 min-w-0">
+        <button
+          type="button"
+          onClick={() => input.current?.click()}
+          disabled={busy}
+          className="inline-flex items-center justify-center gap-2 min-h-12 px-4 rounded-md
+            bg-light-surface-container dark:bg-dark-surface-container
+            text-light-on-surface dark:text-dark-on-surface
+            border border-light-outline-variant dark:border-dark-outline-variant
+            font-body text-label-md disabled:opacity-60"
+        >
+          <Icon name="photo_camera" size={18} />
+          <span>{label || 'Take or Pick Photo'}</span>
+        </button>
+        {hint && (
+          <p className="font-body text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            {hint}
+          </p>
+        )}
+      </div>
+
+      <input
+        ref={input}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        hidden
+        onChange={handle}
+      />
+    </div>
+  );
+}

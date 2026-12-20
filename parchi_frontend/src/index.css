@@ -1,0 +1,138 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    color-scheme: light;
+  }
+  .dark {
+    color-scheme: dark;
+  }
+
+  html,
+  body,
+  #root {
+    min-height: 100%;
+  }
+
+  body {
+    overscroll-behavior-y: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* leave room for the phone's home indicator under fixed bars */
+  .pb-safe {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  .pt-safe {
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+
+  .material-symbols-outlined {
+    display: inline-block;
+    width: 1em;
+    height: 1em;
+    line-height: 1 !important;
+    box-sizing: content-box;
+    overflow: hidden;
+    white-space: nowrap;
+    direction: ltr;
+    vertical-align: middle;
+    font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+  }
+  .material-symbols-outlined.filled {
+    font-variation-settings: 'FILL' 1;
+  }
+
+  input[type='number']::-webkit-outer-spin-button,
+  input[type='number']::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+  input[type='number'] {
+    -moz-appearance: textfield;
+  }
+}
+
+@layer components {
+  /* the one input style every field on every screen uses */
+  .field {
+    @apply h-12 px-3.5 rounded-md w-full
+      bg-light-surface-container-low dark:bg-dark-surface-container
+      border border-light-outline-variant dark:border-dark-outline-variant
+      text-light-on-surface dark:text-dark-on-surface
+      placeholder:text-light-on-surface-variant dark:placeholder:text-dark-on-surface-variant
+      font-body text-body-lg
+      focus:outline-none focus:ring-2 focus:ring-saffron focus:border-saffron
+      disabled:opacity-60;
+  }
+  .card {
+    @apply bg-light-surface dark:bg-dark-surface rounded-lg
+      border border-light-outline-variant dark:border-dark-outline-variant shadow-sm;
+  }
+  .list-card {
+    @apply card divide-y divide-light-outline-variant dark:divide-dark-outline-variant;
+  }
+  .screen {
+    @apply min-h-screen mx-auto bg-light-background dark:bg-dark-background flex flex-col;
+  }
+  .appbar {
+    @apply sticky top-0 z-20 bg-light-surface dark:bg-dark-surface
+      border-b border-light-outline-variant dark:border-dark-outline-variant
+      px-gutter-lg py-gutter-md flex items-center justify-between gap-gutter-md;
+  }
+}
+
+@layer utilities {
+  .shimmer {
+    background-image: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.35), transparent);
+    background-size: 200% 100%;
+    animation: shimmer 1.3s infinite;
+  }
+  @keyframes shimmer {
+    0% { background-position: 200% 0; }
+    100% { background-position: -200% 0; }
+  }
+  @keyframes floatSoft {
+    0%, 100% { transform: translateY(0px); }
+    50% { transform: translateY(-6px); }
+  }
+  .logo-float {
+    animation: floatSoft 3s ease-in-out infinite;
+  }
+}
+
+/* every animation stops when the device asks for less motion */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* printing a receipt from the browser: only the paper, at 58mm */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  #receipt-paper,
+  #receipt-paper * {
+    visibility: visible;
+  }
+  #receipt-paper {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 58mm;
+    box-shadow: none;
+    border: 0;
+  }
+  @page {
+    size: 58mm auto;
+    margin: 2mm;
+  }
+}

@@ -1,0 +1,197 @@
+import { useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { Screen, AppBar, PageBody } from '../components/layout/Shell.jsx';
+import { Button } from '../components/ui/Button.jsx';
+import { SearchInput } from '../components/ui/Field.jsx';
+import { Tile, ItemTile } from '../components/ui/Tile.jsx';
+import { Icon } from '../components/ui/Icon.jsx';
+import { EmptyState, ErrorState, TileSkeleton } from '../components/ui/Feedback.jsx';
+import { CategorySheet } from '../components/CategorySheet.jsx';
+import { ItemSheet } from '../components/ItemSheet.jsx';
+import { useCategories, useItemSearch, useSummary, useLowStock } from '../hooks/useQueries.js';
+import { useDebounced } from '../hooks/useDebounced.js';
+import { useT } from '../i18n/index.jsx';
+import { useAuthStore, useShop, useIsOwner } from '../store/authStore.js';
+import { formatInr } from '../lib/money.js';
+import { rankItems } from '../lib/search.js';
+import { PackSheet } from '../components/PackPicker.jsx';
+
+export default function Home() {
+  const t = useT();
+  const navigate = useNavigate();
+  const shop = useShop();
+  const isOwner = useIsOwner();
+  const impersonating = useAuthStore((s) => s.impersonating);
+
+  const [query, setQuery] = useState('');
+  const search = useDebounced(query.trim(), 300);
+  const [catSheet, setCatSheet] = useState(false);
+  const [packSheet, setPackSheet] = useState(false);
+  const [itemSheet, setItemSheet] = useState(false);
+
+  const categories = useCategories({ withCounts: true });
+  const summary = useSummary('today');
+  const lowStock = useLowStock();
+  const results = useItemSearch(search);
+
+  const searching = search.length > 0;
+  const lowCount = lowStock.data?.length || 0;
+
+  // the same forgiving matcher the item search uses: a category is found by a
+  // misspelling or by its Hindi name too
+  const matchingCategories = useMemo(
+    () => (searching ? rankItems(search, categories.data || []) : categories.data || []),
+    [categories.data, search, searching]
+  );
+
+  return (
+    <Screen>
+      <AppBar
+        title={shop?.name || 'Chitti'}
+        subtitle={
+          summary.data
+            ? t('home.todaySummary', {
+                total: formatInr(summary.data.total),
+                count: summary.data.bills,
+              })
+            : ' '
+        }
+        subtitleTone="teal"
+      />
+
+      <PageBody>
+        <section className="flex flex-col gap-gutter-md">
+          <Button size="lg" full icon="add_shopping_cart" onClick={() => navigate('/bill/new')}>
+            {t('home.makeBill')}
+          </Button>
+          <SearchInput
+            placeholder={t('home.searchPlaceholder')}
+            aria-label={t('home.searchPlaceholder')}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </section>
+
+        {lowCount > 0 && !searching && (
+          <button
+            type="button"
+            onClick={() => navigate('/stock?low=1')}
+            className="card px-gutter-lg py-gutter-md flex items-center justify-between gap-gutter-md text-left"
+          >
+            <span className="flex items-center gap-gutter-md min-w-0">
+              <Icon name="warning" size={22} className="text-warning shrink-0" />
+              <span className="min-w-0">
+                <span className="block font-body text-label-lg text-light-on-surface dark:text-dark-on-surface">
+                  {t('home.runningLow')}
+                </span>
+                <span className="block font-body text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
+                  {lowStock.data.slice(0, 3).map((i) => i.name).join(' · ')}
+                </span>
+              </span>
+            </span>
+            <span className="px-2.5 py-1 rounded-full bg-light-error-container text-light-on-error-container font-body text-label-sm tabular-nums shrink-0">
+              {lowCount}
+            </span>
+          </button>
+        )}
+
+        {searching && (
+          <section className="flex flex-col gap-gutter-md">
+            <h2 className="font-body text-title-lg text-light-on-surface dark:text-dark-on-surface">
+              {t('category.items')}
+            </h2>
+            {results.isLoading ? (
+              <div className="grid grid-cols-2 gap-gutter-md">
+                <TileSkeleton count={4} />
+              </div>
+            ) : results.items.length ? (
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-gutter-md">
+                {results.items.map((item, i) => (
+                  <ItemTile
+                    key={item.id}
+                    item={item}
+                    index={i}
+                    onClick={() => navigate(`/v/${item.id}`)}
+                  />
+                ))}
+              </div>
+            ) : (
+              <p className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                {t('category.noResults', { q: search })}
+              </p>
+            )}
+          </section>
+        )}
+
+        <section className="flex flex-col gap-gutter-md">
+          <div className="flex items-center justify-between">
+            <h2 className="font-body text-title-lg text-light-on-surface dark:text-dark-on-surface">
+              {t('home.categories')}
+            </h2>
+            {isOwner && (
+              <Button variant="soft" size="sm" icon="add" className="rounded-full" onClick={() => setCatSheet(true)}>
+                {t('home.addCategory')}
+              </Button>
+            )}
+          </div>
+
+          {categories.isError ? (
+            <ErrorState error={categories.error} onRetry={categories.refetch} />
+          ) : categories.isLoading ? (
+            <div className="grid grid-cols-2 gap-gutter-md">
+              <TileSkeleton count={4} />
+            </div>
+          ) : matchingCategories.length ? (
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-gutter-md">
+              {matchingCategories.map((c, i) => (
+                <Tile
+                  key={c.id}
+                  index={i}
+                  imageUrl={c.imageUrl}
+                  icon={c.icon}
+                  name={c.name}
+                  localName={c.localName}
+                  right={c.itemCount ?? undefined}
+                  onClick={() => navigate(`/c/${c.id}`)}
+                />
+              ))}
+            </div>
+          ) : (
+            <div className="flex flex-col gap-gutter-md">
+              <EmptyState
+                icon="category"
+                title={t('home.empty')}
+                body={isOwner ? 'Snap a photo and the tile appears here.' : undefined}
+                actionLabel={isOwner ? t('home.emptyCta') : undefined}
+                onAction={() => setCatSheet(true)}
+              />
+              {/* an empty shop is exactly where typing forty items looks like
+                  too much work, so the ready-made shelves are offered here */}
+              {isOwner && (
+                <Button variant="outline" full icon="shelves" onClick={() => setPackSheet(true)}>
+                  {t('packs.title')}
+                </Button>
+              )}
+            </div>
+          )}
+        </section>
+
+        {isOwner && (categories.data?.length ?? 0) > 0 && (
+          <Button variant="outline" full icon="add_a_photo" onClick={() => setItemSheet(true)}>
+            {t('category.addItem')}
+          </Button>
+        )}
+
+        {impersonating && (
+          <p className="font-body text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant text-center">
+            You are inside this shop as an admin. Everything you do is recorded against your account.
+          </p>
+        )}
+      </PageBody>
+
+      <CategorySheet open={catSheet} onClose={() => setCatSheet(false)} />
+      <ItemSheet open={itemSheet} onClose={() => setItemSheet(false)} />
+      <PackSheet open={packSheet} onClose={() => setPackSheet(false)} />
+    </Screen>
+  );
+}

@@ -1,0 +1,41 @@
+{
+  "name": "chitti-web",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test:browser": "node tests/browser.mjs",
+    "test:offline": "node tests/offline.mjs",
+    "test:login": "node tests/login.mjs",
+    "preview:e2e": "node tests/preview.mjs",
+    "test:photos": "node tests/photos.mjs",
+    "test:packs": "node tests/packs.mjs",
+    "test:search": "node tests/search.mjs",
+    "test:voice": "node tests/voice.mjs",
+    "test:bill": "node tests/bill.mjs",
+    "test:store": "node tests/store.mjs"
+  },
+  "dependencies": {
+    "@tanstack/react-query": "^5.62.11",
+    "framer-motion": "^11.15.0",
+    "html2canvas": "^1.4.1",
+    "jspdf": "^2.5.2",
+    "qrcode": "^1.5.4",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-router-dom": "^6.28.1",
+    "zustand": "^5.0.2"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.4",
+    "autoprefixer": "^10.4.20",
+    "postcss": "^8.4.49",
+    "puppeteer-core": "^23.11.1",
+    "tailwindcss": "^3.4.17",
+    "vite": "^6.0.7",
+    "vite-plugin-pwa": "^0.21.1"
+  }
+}
