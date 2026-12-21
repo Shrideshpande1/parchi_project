@@ -31,6 +31,9 @@ export default function BillReceipt() {
 
   const [busy, setBusy] = useState(null);
   const [confirmVoid, setConfirmVoid] = useState(false);
+  // some customers pay cash and do not want a payment QR on their copy
+  const [withUpi, setWithUpi] = useState(true);
+  const [waLink, setWaLink] = useState(null);
 
   const saved = useBill(offline ? null : id);
 
@@ -68,7 +71,7 @@ export default function BillReceipt() {
   const data = offline ? local : saved.data;
   const { bill } = data;
   const shopInfo = data.shop;
-  const upi =
+  const upiFull =
     data.upi ||
     upiPayload({
       upiId: shopInfo.upiId,
@@ -76,6 +79,7 @@ export default function BillReceipt() {
       totalPaise: bill.total,
       billNo: bill.billNo,
     });
+  const upi = withUpi ? upiFull : null;
 
   const filename = `${bill.billNo.replace(/[/\\]/g, '-')}.pdf`;
 
@@ -103,10 +107,17 @@ export default function BillReceipt() {
 
   const whatsapp = () =>
     run('whatsapp', async () => {
+      setWaLink(null);
       const how = await shareReceipt(paperRef.current, {
         bill, shop: shopInfo, phone: bill.customer?.phone,
       });
       if (how === 'shared') toastSuccess('Shared');
+      // A window opened this late is blocked, so show the link instead of
+      // failing silently the way it used to.
+      else if (how?.outcome === 'failed') {
+        setWaLink(how.url);
+        toastError(how.error || { message: 'Could not share the bill image' });
+      }
     });
 
   const pdf = () => run('pdf', () => downloadPdf(paperRef.current, filename));
@@ -164,6 +175,35 @@ export default function BillReceipt() {
       </main>
 
       <footer className="sticky bottom-0 z-20 bg-light-surface dark:bg-dark-surface border-t border-light-outline-variant dark:border-dark-outline-variant px-gutter-lg py-gutter-md flex flex-col gap-gutter-sm pb-safe">
+        {waLink && (
+          <a
+            href={waLink}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="min-h-10 rounded-md bg-teal-total text-on-teal-total font-body text-label-lg
+              flex items-center justify-center gap-1.5"
+          >
+            <Icon name="chat" size={17} />
+            {t('receipt.openWhatsapp')}
+          </a>
+        )}
+
+        {shopInfo.upiId && (
+          <label className="flex items-center justify-between gap-gutter-sm min-h-9 font-body text-label-md
+            text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            <span className="flex items-center gap-1.5">
+              <Icon name="qr_code_2" size={16} />
+              {t('receipt.upiOnBill')}
+            </span>
+            <input
+              type="checkbox"
+              checked={withUpi}
+              onChange={(e) => setWithUpi(e.target.checked)}
+              className="w-5 h-5 accent-saffron"
+            />
+          </label>
+        )}
+
         <div className="grid grid-cols-3 gap-gutter-sm">
           <Button size="sm" icon="print" loading={busy === 'print'} onClick={print}>
             {t('receipt.print')}

@@ -67,11 +67,11 @@ export default function CategoryPage() {
         {items.isError ? (
           <ErrorState error={items.error} onRetry={items.refetch} />
         ) : items.isLoading ? (
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-gutter-md">
+          <div className="grid grid-cols-4 sm:grid-cols-5 lg:grid-cols-7 gap-gutter-sm">
             <TileSkeleton count={6} />
           </div>
         ) : items.items.length ? (
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-gutter-md">
+          <div className="grid grid-cols-4 sm:grid-cols-5 lg:grid-cols-7 gap-gutter-sm">
             {items.items.map((item, i) => (
               <ItemTile key={item.id} item={item} index={i} onClick={() => navigate(`/v/${item.id}`)} />
             ))}

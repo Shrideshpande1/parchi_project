@@ -6,7 +6,7 @@ import { BottomNav, AdminNav } from './BottomNav.jsx';
 import { useAuthStore } from '../../store/authStore.js';
 import { useT } from '../../i18n/index.jsx';
 
-export function ThemeToggle({ size = 44 }) {
+export function ThemeToggle({ size = 38 }) {
   const theme = useUiStore((s) => s.theme);
   const toggle = useUiStore((s) => s.toggleTheme);
   return (
@@ -29,7 +29,7 @@ export function AppBar({ title, subtitle, subtitleTone = 'muted', back, actions,
   return (
     <header className="appbar pt-safe">
       <div className="flex items-center gap-gutter-md min-w-0">
-        {back && <IconButton icon="arrow_back" label="Back" size={48} onClick={back} />}
+        {back && <IconButton icon="arrow_back" label="Back" size={38} onClick={back} />}
         <div className="min-w-0">
           <h1 className="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface truncate">
             {title}
@@ -88,7 +88,7 @@ export function StatusStrip() {
 export function Screen({ children, nav = true, admin = false, className = '', wide = false }) {
   return (
     <div
-      className={`screen ${wide ? 'max-w-none' : 'max-w-[480px]'} ${nav ? 'pb-24' : ''} ${className}`}
+      className={`screen ${wide ? 'max-w-none' : 'max-w-[480px]'} ${nav ? 'pb-20' : ''} ${className}`}
     >
       <StatusStrip />
       {children}

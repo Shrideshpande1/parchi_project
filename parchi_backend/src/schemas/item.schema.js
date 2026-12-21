@@ -3,7 +3,8 @@ import { boolish, iconName, imageUrl, objectId, pageQuery, paise } from './commo
 import { UNITS } from '../models/Item.js';
 
 export const createItemSchema = z.object({
-  categoryId: objectId,
+  // left out or null => an item that belongs to no category
+  categoryId: objectId.nullable().optional(),
   name: z.string().trim().min(1).max(80).optional(), // defaults to "Category N"
   localName: z.string().trim().max(80).optional(),
   imageUrl: imageUrl.optional().default(''),
@@ -20,7 +21,7 @@ export const createItemSchema = z.object({
 
 export const updateItemSchema = z
   .object({
-    categoryId: objectId.optional(),
+    categoryId: objectId.nullable().optional(),
     name: z.string().trim().min(1).max(80).optional(),
     localName: z.string().trim().max(80).optional(),
     imageUrl: imageUrl.optional(),
@@ -39,7 +40,8 @@ export const updateItemSchema = z
   .refine((v) => Object.keys(v).length > 0, 'Nothing to update');
 
 export const listItemsQuery = pageQuery.extend({
-  categoryId: objectId.optional(),
+  // "none" lists the items that belong to no category
+  categoryId: z.union([objectId, z.literal('none')]).optional(),
   q: z.string().trim().max(60).optional(),
   lowStock: boolish.optional(),
   barcode: z.string().trim().max(64).optional(),

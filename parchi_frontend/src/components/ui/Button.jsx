@@ -17,9 +17,9 @@ const VARIANTS = {
 };
 
 const SIZES = {
-  sm: 'min-h-10 px-3.5 text-label-md gap-1.5',
-  md: 'min-h-12 px-5 py-3 text-label-lg gap-2',
-  lg: 'min-h-14 px-6 py-3.5 text-headline-md gap-2.5',
+  sm: 'min-h-8 px-3 text-label-md gap-1',
+  md: 'min-h-10 px-4 py-2 text-label-lg gap-1.5',
+  lg: 'min-h-12 px-5 py-2.5 text-title-lg gap-2',
 };
 
 export function Button({
@@ -51,17 +51,17 @@ export function Button({
       {...rest}
     >
       {loading ? (
-        <Icon name="progress_activity" size={20} className="animate-spin" />
+        <Icon name="progress_activity" size={18} className="animate-spin" />
       ) : (
-        icon && <Icon name={icon} size={size === 'lg' ? 24 : 20} />
+        icon && <Icon name={icon} size={size === 'lg' ? 20 : 17} />
       )}
       {children && <span>{children}</span>}
-      {iconRight && !loading && <Icon name={iconRight} size={20} />}
+      {iconRight && !loading && <Icon name={iconRight} size={17} />}
     </button>
   );
 }
 
-export function IconButton({ icon, label, size = 48, filled = false, className = '', ...rest }) {
+export function IconButton({ icon, label, size = 38, filled = false, className = '', ...rest }) {
   return (
     <button
       type="button"
@@ -78,7 +78,7 @@ export function IconButton({ icon, label, size = 48, filled = false, className =
       ].join(' ')}
       {...rest}
     >
-      <Icon name={icon} size={Math.round(size * 0.45)} filled={filled} />
+      <Icon name={icon} size={Math.round(size * 0.48)} filled={filled} />
     </button>
   );
 }
@@ -88,7 +88,7 @@ export function Chip({ active = false, icon, className = '', children, ...rest }
     <button
       type="button"
       className={[
-        'shrink-0 inline-flex items-center gap-1.5 min-h-10 px-4 rounded-full font-body text-label-md',
+        'shrink-0 inline-flex items-center gap-1 min-h-8 px-3 rounded-full font-body text-label-md',
         'active:scale-95 transition-transform duration-tile-press',
         active
           ? 'bg-saffron text-on-saffron shadow-sm'
@@ -97,7 +97,7 @@ export function Chip({ active = false, icon, className = '', children, ...rest }
       ].join(' ')}
       {...rest}
     >
-      {icon && <Icon name={icon} size={16} />}
+      {icon && <Icon name={icon} size={14} />}
       <span>{children}</span>
     </button>
   );

@@ -18,7 +18,7 @@ function Tab({ to, icon, label, end }) {
     >
       {({ isActive }) => (
         <>
-          <Icon name={icon} size={22} filled={isActive} />
+          <Icon name={icon} size={19} filled={isActive} />
           <span className="font-body text-label-sm">{label}</span>
         </>
       )}

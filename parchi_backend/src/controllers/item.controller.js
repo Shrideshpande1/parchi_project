@@ -10,7 +10,7 @@ export const listItems = asyncHandler(async (req, res) => {
   const { page, limit, skip } = pageParams(q, { limit: 50, maxLimit: 200 });
 
   const filter = { shopId: req.shopId, ...(q.includeInactive ? {} : { isActive: true }) };
-  if (q.categoryId) filter.categoryId = q.categoryId;
+  if (q.categoryId) filter.categoryId = q.categoryId === 'none' ? null : q.categoryId;
   if (q.barcode) filter.barcode = q.barcode;
   if (q.q) {
     // Search the Hindi / Marathi name too. A shopkeeper typing "टमाटर" or
@@ -47,25 +47,31 @@ export const getItem = asyncHandler(async (req, res) => {
 /** POST /api/items */
 export const createItem = asyncHandler(async (req, res) => {
   const body = req.valid.body;
-  const category = await Category.findOne({ _id: body.categoryId, shopId: req.shopId });
-  if (!category) throw ApiError.badRequest('Pick a category that exists');
+  // No category is allowed: the counter often sells something that fits none
+  // of them, and a forced category is worse than an honest blank.
+  const categoryId = body.categoryId || null;
+  let category = null;
+  if (categoryId) {
+    category = await Category.findOne({ _id: categoryId, shopId: req.shopId });
+    if (!category) throw ApiError.badRequest('Pick a category that exists');
+  }
 
   // "name is optional -- defaults to Category + number"
   let name = body.name;
   if (!name) {
-    const n = await Item.countDocuments({ shopId: req.shopId, categoryId: category._id });
-    name = `${category.name} ${n + 1}`;
+    const n = await Item.countDocuments({ shopId: req.shopId, categoryId });
+    name = `${category ? category.name : 'Item'} ${n + 1}`;
   }
 
   const sortOrder =
-    body.sortOrder ??
-    (await Item.countDocuments({ shopId: req.shopId, categoryId: category._id }));
+    body.sortOrder ?? (await Item.countDocuments({ shopId: req.shopId, categoryId }));
 
   // created empty, then stocked through applyStock so the opening count
   // shows up in the item's stock history like every other change
   const openingStock = body.stock || 0;
   const item = await Item.create({
     ...body,
+    categoryId,
     name,
     sortOrder,
     stock: 0,

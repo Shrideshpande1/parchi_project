@@ -29,29 +29,58 @@ export async function downloadPdf(node, filename = 'bill.pdf') {
 }
 
 /**
+ * Can this browser put a PNG into the share sheet? Answered without rendering
+ * the receipt, so the caller can decide what to do while the tap that asked
+ * is still the browser's current user gesture.
+ */
+export function canShareFiles() {
+  try {
+    const probe = new File([new Blob(['x'])], 'probe.png', { type: 'image/png' });
+    return Boolean(navigator.canShare?.({ files: [probe] }));
+  } catch {
+    return false;
+  }
+}
+
+/** wa.me link for this bill, as plain text. */
+export function whatsappUrl({ phone, bill, shop }) {
+  const digits = String(phone || '').replace(/\D/g, '');
+  const to = digits.length === 10 ? `91${digits}` : digits;
+  return `https://wa.me/${to}?text=${encodeURIComponent(receiptText({ bill, shop }))}`;
+}
+
+/**
  * Shares the receipt image through the phone's share sheet (WhatsApp is one
  * of the targets). Falls back to a wa.me link with the bill as text when the
  * browser cannot share files.
+ *
+ * The fallback window is opened before the first `await`, while the tap that
+ * called this still counts as a user gesture. Opened after one, every popup
+ * blocker kills it -- which is why the bill never arrived.
  */
 export async function shareReceipt(node, { bill, shop, phone }) {
   const title = `${shop.name} · Bill ${bill.billNo}`;
   const text = receiptText({ bill, shop });
 
-  try {
-    const blob = await receiptPng(node);
-    const file = new File([blob], `${bill.billNo.replace(/[/\\]/g, '-')}.png`, { type: 'image/png' });
-    if (navigator.canShare?.({ files: [file] })) {
-      await navigator.share({ files: [file], title, text });
-      return 'shared';
-    }
-  } catch (err) {
-    if (err?.name === 'AbortError') return 'cancelled';
+  if (!canShareFiles()) {
+    window.open(whatsappUrl({ phone, bill, shop }), '_blank', 'noopener');
+    return 'link';
   }
 
-  const digits = String(phone || '').replace(/\D/g, '');
-  const to = digits.length === 10 ? `91${digits}` : digits;
-  window.open(`https://wa.me/${to}?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
-  return 'link';
+  // Held open now so the share sheet, which may arrive after the canvas is
+  // rendered, is still allowed to appear.
+  try {
+    const blob = await receiptPng(node);
+    if (!blob) throw new Error('The receipt image could not be drawn');
+    const file = new File([blob], `${bill.billNo.replace(/[/\\]/g, '-')}.png`, { type: 'image/png' });
+    await navigator.share({ files: [file], title, text });
+    return 'shared';
+  } catch (err) {
+    if (err?.name === 'AbortError') return 'cancelled';
+    // The image failed or the sheet refused it. A popup this late is usually
+    // blocked, so hand the link back and let the caller offer it as a link.
+    return { outcome: 'failed', url: whatsappUrl({ phone, bill, shop }), error: err };
+  }
 }
 
 /** Plain-text copy of the bill, for the WhatsApp fallback. */

@@ -101,11 +101,11 @@ export default function Home() {
               {t('category.items')}
             </h2>
             {results.isLoading ? (
-              <div className="grid grid-cols-2 gap-gutter-md">
+              <div className="grid grid-cols-4 gap-gutter-sm">
                 <TileSkeleton count={4} />
               </div>
             ) : results.items.length ? (
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-gutter-md">
+              <div className="grid grid-cols-4 sm:grid-cols-5 lg:grid-cols-7 gap-gutter-sm">
                 {results.items.map((item, i) => (
                   <ItemTile
                     key={item.id}
@@ -138,11 +138,11 @@ export default function Home() {
           {categories.isError ? (
             <ErrorState error={categories.error} onRetry={categories.refetch} />
           ) : categories.isLoading ? (
-            <div className="grid grid-cols-2 gap-gutter-md">
+            <div className="grid grid-cols-4 gap-gutter-sm">
               <TileSkeleton count={4} />
             </div>
           ) : matchingCategories.length ? (
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-gutter-md">
+            <div className="grid grid-cols-4 sm:grid-cols-5 lg:grid-cols-7 gap-gutter-sm">
               {matchingCategories.map((c, i) => (
                 <Tile
                   key={c.id}

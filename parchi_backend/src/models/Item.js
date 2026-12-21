@@ -16,7 +16,13 @@ export const roundQty = (n) => Math.round(Number(n) * 1000) / 1000;
 const itemSchema = new mongoose.Schema(
   {
     shopId: { type: mongoose.Schema.Types.ObjectId, ref: 'Shop', required: true, index: true },
-    categoryId: { type: mongoose.Schema.Types.ObjectId, ref: 'Category', required: true },
+    // Null is a real state: plenty of stock is just stock, and forcing a
+    // category on it only invents bookkeeping the shopkeeper did not ask for.
+    categoryId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Category',
+      default: null,
+    },
     name: { type: String, required: true, trim: true },
     // Hindi / Marathi name shown under the English one ("More" in the item sheet)
     localName: { type: String, default: '', trim: true },

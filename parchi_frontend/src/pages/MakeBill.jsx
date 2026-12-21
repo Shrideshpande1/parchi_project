@@ -10,7 +10,7 @@ import { NumPad } from '../components/ui/NumPad.jsx';
 import { ItemTile } from '../components/ui/Tile.jsx';
 import { MoneyText } from '../components/ui/Money.jsx';
 import { Sheet } from '../components/ui/Sheet.jsx';
-import { ItemSheet } from '../components/ItemSheet.jsx';
+import { QuickAddSheet } from '../components/QuickAddSheet.jsx';
 import { EmptyState, TileSkeleton } from '../components/ui/Feedback.jsx';
 import { useCategories, useItemSearch, useBillsInvalidator } from '../hooks/useQueries.js';
 import { useDebounced } from '../hooks/useDebounced.js';
@@ -245,11 +245,11 @@ export default function MakeBill() {
       <div className="flex flex-col gap-gutter-md pb-safe">
         {voice.state === 'listening' ? (
           <div className="flex flex-col items-center gap-gutter-md py-gutter-lg">
-            <span className="relative flex items-center justify-center w-24 h-24 rounded-full bg-saffron text-on-saffron">
+            <span className="relative flex items-center justify-center w-20 h-20 rounded-full bg-saffron text-on-saffron">
               <span className="absolute inset-0 rounded-full bg-saffron/40 animate-ping" />
-              <Icon name="mic" size={44} />
+              <Icon name="mic" size={34} />
             </span>
-            <p aria-live="polite" className="font-body text-body-lg text-center min-h-14 px-gutter-md">
+            <p aria-live="polite" className="font-body text-body-lg text-center min-h-10 px-gutter-md">
               {voice.heard ||
                 t(voice.mic === 'starting' ? 'bill.micStarting' : 'bill.speakNow')}
             </p>
@@ -316,20 +316,15 @@ export default function MakeBill() {
    * catalogue under the category being browsed, so the next sale finds it.
    */
   const quickAddSheet = (
-    <ItemSheet
+    <QuickAddSheet
       open={quickAdd !== null}
       onClose={() => setQuickAdd(null)}
-      categoryId={categoryId || undefined}
+      categoryId={categoryId || undefined}  /* 'none' => fixed to no category */
       defaultName={quickAdd || ''}
-      onCreated={(item) => {
+      onAdded={(item, qty) => {
         setQuery('');
-        if (isLooseUnit(item.unit)) {
-          setPad({ kind: 'qty', itemId: String(item.id), item, name: item.name, unit: item.unit, value: '' });
-          return;
-        }
-        bill.addItem(item);
+        bill.addItem(item, qty);
         setSheetOpen(true);
-        tapSuccess();
       }}
     />
   );
@@ -338,9 +333,11 @@ export default function MakeBill() {
   const padSubmit = (value) => {
     if (!pad) return;
     if (pad.kind === 'qty') {
-      if (pad.replace) bill.setQty(pad.itemId, value);
-      else if (value > 0) {
-        bill.addItem(pad.item, value);
+      // counted goods never sell as 2.5 glasses
+      const qty = isLooseUnit(pad.unit) ? value : Math.max(0, Math.round(value));
+      if (pad.replace) bill.setQty(pad.itemId, qty);
+      else if (qty > 0) {
+        bill.addItem(pad.item, qty);
         setSheetOpen(true);
       }
     } else {
@@ -363,19 +360,28 @@ export default function MakeBill() {
       initial={pad.value}
       prefix={pad.kind === 'price' ? '\u20B9' : ''}
       suffix={pad.kind === 'qty' ? unitLabel(pad, { short: true }) : t('bill.perUnit', { unit: unitLabel(pad, { short: true }) })}
-      allowDecimal
-      maxDecimals={pad.kind === 'qty' ? 3 : 2}
+      allowDecimal={pad.kind !== 'qty' || isLooseUnit(pad.unit)}
+      maxDecimals={pad.kind === 'qty' ? (isLooseUnit(pad.unit) ? 3 : 0) : 2}
       submitLabel={pad.kind === 'qty' ? t('common.add') : t('common.done')}
       quick={
-        pad.kind === 'qty'
-          ? [
-              { label: '250 g', value: 0.25 },
-              { label: '500 g', value: 0.5 },
-              { label: '1', value: 1 },
-              { label: '2', value: 2 },
-              { label: '5', value: 5 },
-            ].filter((q) => pad.unit === 'kg' || !q.label.includes('g'))
-          : []
+        pad.kind !== 'qty'
+          ? []
+          : isLooseUnit(pad.unit)
+            ? [
+                { label: '250 g', value: 0.25 },
+                { label: '500 g', value: 0.5 },
+                { label: '1', value: 1 },
+                { label: '2', value: 2 },
+                { label: '5', value: 5 },
+              ].filter((q) => pad.unit === 'kg' || !q.label.includes('g'))
+            : // a wedding order is 50 dona, not fifty taps on +
+              [
+                { label: '5', value: 5 },
+                { label: '10', value: 10 },
+                { label: '20', value: 20 },
+                { label: '50', value: 50 },
+                { label: '100', value: 100 },
+              ]
       }
       footerNote={pad.kind === 'price' ? t('bill.rateNote') : undefined}
     />
@@ -392,14 +398,18 @@ export default function MakeBill() {
             {c.name}
           </Chip>
         ))}
+        {/* things that belong to no category are still things to sell */}
+        <Chip active={categoryId === 'none'} onClick={() => setCategoryId('none')}>
+          {t('bill.noCategory')}
+        </Chip>
       </nav>
 
       {items.isLoading ? (
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-gutter-md">
+        <div className="grid grid-cols-4 sm:grid-cols-5 lg:grid-cols-7 gap-gutter-sm">
           <TileSkeleton count={6} />
         </div>
       ) : items.items.length ? (
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-gutter-md">
+        <div className="grid grid-cols-4 sm:grid-cols-5 lg:grid-cols-7 gap-gutter-sm">
           {items.items.map((item, i) => (
             <ItemTile
               key={item.id}
@@ -456,11 +466,12 @@ export default function MakeBill() {
             animate={{ opacity: 1, height: 'auto' }}
             exit={{ opacity: 0, height: 0 }}
             transition={{ duration: 0.18 }}
-            className="py-gutter-sm flex items-center gap-gutter-sm"
+            className="py-gutter-sm flex flex-wrap items-center gap-x-gutter-sm gap-y-gutter-xs"
           >
-            {/* name grows; rate, qty and total each hold their own column so
-                the numbers line up down the page like a paper bill */}
-            <div className="min-w-0 flex-1">
+            {/* On a phone the name takes a row of its own -- squeezed between
+                three number columns it was down to one letter. From sm up
+                everything sits on one line, name left, numbers in columns. */}
+            <div className="w-full sm:w-auto sm:flex-1 min-w-0">
               <p className="font-body text-label-lg text-light-on-surface dark:text-dark-on-surface truncate">
                 {l.name}
               </p>
@@ -504,8 +515,8 @@ export default function MakeBill() {
                   listPrice: l.listPrice,
                 });
               }}
-              className={`shrink-0 w-20 text-right font-body text-label-md tabular-nums
-                inline-flex items-center justify-end gap-0.5 rounded-sm px-1 min-h-12 ${
+              className={`shrink-0 w-16 text-right font-body text-label-md tabular-nums
+                inline-flex items-center justify-end gap-0.5 rounded-sm px-1 min-h-9 ${
                 repriced(l)
                   ? 'bg-saffron-soft dark:bg-dark-surface-container text-light-primary dark:text-dark-primary font-semibold'
                   : mayReprice
@@ -531,7 +542,7 @@ export default function MakeBill() {
                     replace: true,
                   });
                 }}
-                className="shrink-0 min-h-12 px-4 rounded-md font-mono text-mono-lg tabular-nums
+                className="shrink-0 min-h-9 px-3 rounded-md font-mono text-mono-lg tabular-nums
                   bg-light-surface-container dark:bg-dark-surface-container
                   text-light-on-surface dark:text-dark-on-surface
                   border border-light-outline-variant dark:border-dark-outline-variant
@@ -539,7 +550,7 @@ export default function MakeBill() {
               >
                 {formatQty(l.qty)}
                 <span className="text-label-sm opacity-60">{unitLabel(l, { short: true })}</span>
-                <Icon name="edit" size={14} />
+                <Icon name="edit" size={12} />
               </button>
             ) : (
               <Stepper
@@ -547,10 +558,21 @@ export default function MakeBill() {
                 value={l.qty}
                 min={0}
                 onChange={(qty) => bill.setQty(l.itemId, qty)}
+                onTapValue={() =>
+                  setPad({
+                    kind: 'qty',
+                    itemId: l.itemId,
+                    name: l.name,
+                    unit: l.unit,
+                    packSize: l.packSize,
+                    value: String(l.qty),
+                    replace: true,
+                  })
+                }
               />
             )}
 
-            <strong className="shrink-0 w-20 text-right font-body text-label-lg tabular-nums
+            <strong className="shrink-0 ml-auto w-16 text-right font-body text-label-lg tabular-nums
               text-teal-total dark:text-dark-secondary">
               {formatInr(Math.round(l.price * l.qty))}
             </strong>
@@ -611,7 +633,7 @@ export default function MakeBill() {
               key={m.value}
               type="button"
               onClick={() => bill.setPaymentMode(m.value)}
-              className={`min-h-12 rounded-md font-body text-label-md inline-flex items-center justify-center gap-1.5 ${
+              className={`min-h-10 rounded-md font-body text-label-md inline-flex items-center justify-center gap-1 ${
                 bill.paymentMode === m.value
                   ? 'bg-saffron text-on-saffron'
                   : 'bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface'
@@ -638,10 +660,10 @@ export default function MakeBill() {
             <IconButton
               icon="person_add"
               label={t('bill.customer')}
-              size={44}
+              size={38}
               onClick={() => setExtrasOpen(true)}
             />
-            <ThemeToggle size={44} />
+            <ThemeToggle size={38} />
           </>
         }
       />
@@ -649,7 +671,7 @@ export default function MakeBill() {
       {/* phone: full-width picker with a pull-up bill sheet.
           tablet (lg+): tiles on the left, the live bill on the right. */}
       <div className="flex-1 lg:grid lg:grid-cols-12">
-        <main className="lg:col-span-8 p-gutter-lg flex flex-col gap-gutter-md pb-64 lg:pb-gutter-lg lg:border-r border-light-outline-variant dark:border-dark-outline-variant">
+        <main className="lg:col-span-8 p-gutter-lg flex flex-col gap-gutter-md pb-56 lg:pb-gutter-lg lg:border-r border-light-outline-variant dark:border-dark-outline-variant">
           {/* stays put while the tiles scroll: with a few dozen items the
               search was off the top of the screen exactly when it was wanted */}
           <div
@@ -665,16 +687,33 @@ export default function MakeBill() {
                 onChange={(e) => setQuery(e.target.value)}
               />
             </div>
+            {/* always here, not only when a search comes up empty: the
+                shopkeeper usually knows the thing is missing before typing */}
+            <button
+              type="button"
+              onClick={() => {
+                tap();
+                setQuickAdd(query.trim());
+              }}
+              aria-label={t('bill.addItem')}
+              title={t('bill.addItem')}
+              className="shrink-0 w-10 h-10 rounded-full bg-saffron-soft dark:bg-dark-surface-container
+                text-light-primary dark:text-dark-primary border border-saffron/40
+                flex items-center justify-center
+                active:scale-95 transition-transform duration-tile-press ease-tile-press"
+            >
+              <Icon name="add" size={20} />
+            </button>
             {canSpeak && (
               <button
                 type="button"
                 onClick={startVoice}
                 aria-label={t('bill.listening')}
-                className="shrink-0 w-12 h-12 rounded-full bg-saffron text-on-saffron shadow-sm
+                className="shrink-0 w-10 h-10 rounded-full bg-saffron text-on-saffron shadow-sm
                   flex items-center justify-center
                   active:scale-95 transition-transform duration-tile-press ease-tile-press"
               >
-                <Icon name="mic" size={24} />
+                <Icon name="mic" size={20} />
               </button>
             )}
           </div>
@@ -724,12 +763,12 @@ export default function MakeBill() {
         <button
           type="button"
           onClick={() => setSheetOpen((v) => !v)}
-          className="w-full px-gutter-lg pt-gutter-sm pb-gutter-md flex flex-col items-center gap-gutter-xs border-b border-light-outline-variant dark:border-dark-outline-variant"
+          className="w-full px-gutter-lg pt-gutter-xs pb-gutter-sm flex flex-col items-center gap-gutter-xs border-b border-light-outline-variant dark:border-dark-outline-variant"
         >
           <span className="w-10 h-1 rounded-full bg-light-outline-variant dark:bg-dark-outline-variant" />
           <div className="w-full flex items-center justify-between pt-1">
             <div className="flex items-center gap-gutter-sm">
-              <Icon name="receipt_long" size={20} className="text-saffron" />
+              <Icon name="receipt_long" size={16} className="text-saffron" />
               <span className="font-body text-title-md text-light-on-surface dark:text-dark-on-surface">
                 {t('bill.currentBill')}
               </span>
@@ -739,7 +778,7 @@ export default function MakeBill() {
             </div>
             <Icon
               name="keyboard_arrow_down"
-              size={22}
+              size={18}
               className={`text-light-on-surface-variant dark:text-dark-on-surface-variant transition-transform duration-sheet-enter ${
                 sheetOpen ? '' : 'rotate-180'
               }`}
@@ -833,7 +872,7 @@ function BillFooter({
         </div>
 
         <div className="flex items-center gap-gutter-sm">
-          <IconButton icon="tune" label={t('bill.customer')} size={44} onClick={onExtras} className="lg:flex hidden" />
+          <IconButton icon="tune" label={t('bill.customer')} size={38} onClick={onExtras} className="lg:flex hidden" />
           <Button
             icon={large ? 'print' : 'receipt'}
             loading={saving}

@@ -45,7 +45,7 @@ export function Spinner({ size = 24, className = '' }) {
 export function FullPageLoader({ label }) {
   return (
     <div className="min-h-screen flex flex-col items-center justify-center gap-gutter-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
-      <Spinner size={32} className="text-saffron" />
+      <Spinner size={26} className="text-saffron" />
       {label && <p className="font-body text-body-md">{label}</p>}
     </div>
   );
@@ -54,8 +54,8 @@ export function FullPageLoader({ label }) {
 export function EmptyState({ icon = 'inbox', title, body, actionLabel, onAction }) {
   return (
     <div className="flex flex-col items-center text-center gap-gutter-md py-section px-gutter-lg">
-      <div className="w-20 h-20 rounded-xl bg-saffron-soft dark:bg-dark-surface-container flex items-center justify-center">
-        <Icon name={icon} size={36} className="text-saffron" />
+      <div className="w-14 h-14 rounded-xl bg-saffron-soft dark:bg-dark-surface-container flex items-center justify-center">
+        <Icon name={icon} size={26} className="text-saffron" />
       </div>
       <div className="flex flex-col gap-gutter-xs">
         <p className="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface">
@@ -79,7 +79,7 @@ export function EmptyState({ icon = 'inbox', title, body, actionLabel, onAction 
 export function ErrorState({ error, onRetry }) {
   return (
     <div className="flex flex-col items-center text-center gap-gutter-md py-section px-gutter-lg">
-      <Icon name="cloud_off" size={36} className="text-light-error dark:text-dark-error" />
+      <Icon name="cloud_off" size={28} className="text-light-error dark:text-dark-error" />
       <p className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
         {error?.message || 'Something went wrong'}
       </p>

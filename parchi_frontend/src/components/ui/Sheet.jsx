@@ -57,7 +57,7 @@ export function Sheet({ open, onClose, title, children, footer }) {
                 <h2 className="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface">
                   {title}
                 </h2>
-                <IconButton icon="close" label="Close" size={44} onClick={onClose} />
+                <IconButton icon="close" label="Close" size={34} onClick={onClose} />
               </div>
             </div>
 
@@ -110,14 +110,14 @@ export function ConfirmDialog({ open, title, body, confirmLabel = 'Confirm', dan
               <button
                 type="button"
                 onClick={onClose}
-                className="min-h-12 rounded-md bg-light-surface-container dark:bg-dark-surface-container font-body text-label-lg"
+                className="min-h-10 rounded-md bg-light-surface-container dark:bg-dark-surface-container font-body text-label-lg"
               >
                 Cancel
               </button>
               <button
                 type="button"
                 onClick={onConfirm}
-                className={`min-h-12 rounded-md font-body text-label-lg ${
+                className={`min-h-10 rounded-md font-body text-label-lg ${
                   danger
                     ? 'bg-light-error-container dark:bg-dark-error-container text-light-on-error-container dark:text-dark-on-error-container'
                     : 'bg-saffron text-on-saffron'

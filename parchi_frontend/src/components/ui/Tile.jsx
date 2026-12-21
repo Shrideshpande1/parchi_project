@@ -62,7 +62,7 @@ export function Tile({
         >
           <Icon
             name={icon || 'image'}
-            size={icon ? 44 : 32}
+            size={icon ? 26 : 20}
             className={
               icon
                 ? 'text-light-primary dark:text-dark-primary'
@@ -75,8 +75,8 @@ export function Tile({
       {badge != null && (
         <span
           role="status"
-          className="absolute top-2 right-2 min-w-7 h-7 px-2 rounded-full bg-saffron text-on-saffron
-            font-body text-label-md flex items-center justify-center shadow-sm tabular-nums"
+          className="absolute top-1 right-1 min-w-4 h-4 px-1 rounded-full bg-saffron text-on-saffron
+            font-body text-label-sm flex items-center justify-center shadow-sm tabular-nums"
         >
           {badge}
         </span>
@@ -84,17 +84,19 @@ export function Tile({
 
       <div
         className="absolute inset-x-0 bottom-0 bg-light-surface/95 dark:bg-dark-surface/95
-          px-2.5 py-2 border-t border-light-outline-variant dark:border-dark-outline-variant
-          flex items-center justify-between gap-1"
+          px-1.5 py-1 border-t border-light-outline-variant dark:border-dark-outline-variant
+          flex flex-col items-start gap-0"
       >
-        <span className="font-body text-label-md text-light-on-surface dark:text-dark-on-surface leading-tight truncate">
+        {/* four tiles to a phone row leaves ~78px: name and price cannot sit
+            side by side, so they stack */}
+        <span className="w-full font-body text-label-sm text-light-on-surface dark:text-dark-on-surface leading-tight truncate">
           {name}
           {localName && (
             <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant"> · {localName}</span>
           )}
         </span>
         {right != null && (
-          <span className="font-body text-label-md text-teal-total dark:text-dark-secondary tabular-nums shrink-0">
+          <span className="font-body text-label-sm text-teal-total dark:text-dark-secondary tabular-nums leading-tight">
             {right}
           </span>
         )}
@@ -121,7 +123,7 @@ export function ItemTile({ item, qty = 0, onClick, index }) {
       {state !== 'ok' && (
         <span
           title={state === 'out' ? 'Out of stock' : 'Running low'}
-          className={`absolute top-2 left-2 w-3 h-3 rounded-full ring-2 ring-white dark:ring-dark-surface ${
+          className={`absolute top-1 left-1 w-2 h-2 rounded-full ring-2 ring-white dark:ring-dark-surface ${
             state === 'out' ? 'bg-light-error' : 'bg-warning'
           }`}
         />
