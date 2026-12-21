@@ -12,14 +12,18 @@ import { tapSuccess } from '../lib/haptics.js';
 
 const UNITS = ['piece', 'pack', 'dozen', 'kg', 'gram', 'litre', 'ml', 'box', 'bundle'];
 
-export function ItemSheet({ open, onClose, item, categoryId }) {
+/**
+ * `defaultName` prefills the name, and `onCreated` hands the new item back, so
+ * the billing counter can add something to the bill the moment it is created.
+ */
+export function ItemSheet({ open, onClose, item, categoryId, defaultName = '', onCreated }) {
   const t = useT();
   const invalidate = useCatalogueInvalidator();
   const { data: categories = [] } = useCategories({ withCounts: false });
   const editing = Boolean(item?.id);
 
   const blank = {
-    name: '', localName: '', imageUrl: '', price: 0, stock: 0,
+    name: defaultName, localName: '', imageUrl: '', price: 0, stock: 0,
     unit: 'piece', packSize: '', lowStockAt: 5, costPrice: 0, barcode: '',
     categoryId: categoryId || '',
   };
@@ -51,7 +55,7 @@ export function ItemSheet({ open, onClose, item, categoryId }) {
     setErrors({});
     setShowMore(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, item, categoryId]);
+  }, [open, item, categoryId, defaultName]);
 
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
 
@@ -81,7 +85,11 @@ export function ItemSheet({ open, onClose, item, categoryId }) {
           await api.items.stock(item.id, { setTo: Number(form.stock), reason: 'correction' });
         }
       } else {
-        await api.items.create({ ...body, stock: Number(form.stock) || 0 });
+        const { item: created } = await api.items.create({
+          ...body,
+          stock: Number(form.stock) || 0,
+        });
+        onCreated?.(created);
       }
 
       invalidate();

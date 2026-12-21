@@ -83,12 +83,9 @@ export function ReceiptPaper({ bill, shop, upi, id = 'receipt-paper' }) {
                 {l.name}
                 <br />
                 <span className="text-light-on-surface-variant">
+                  {/* only the rate actually charged: the shelf price this
+                      bill did not use is noise on a customer's receipt */}
                   {formatInr(l.price)}/{unitLabel(l, { short: true })}
-                  {l.priceChanged && l.listPrice !== l.price && (
-                    // the customer should be able to see the rate was not the
-                    // one on the shelf, and what it was
-                    <> (<s>{formatInr(l.listPrice)}</s>)</>
-                  )}
                 </span>
               </td>
               <td className="py-1.5 text-center align-top">{formatQty(l.qty)}</td>

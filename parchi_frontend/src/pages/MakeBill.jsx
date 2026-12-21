@@ -10,6 +10,7 @@ import { NumPad } from '../components/ui/NumPad.jsx';
 import { ItemTile } from '../components/ui/Tile.jsx';
 import { MoneyText } from '../components/ui/Money.jsx';
 import { Sheet } from '../components/ui/Sheet.jsx';
+import { ItemSheet } from '../components/ItemSheet.jsx';
 import { EmptyState, TileSkeleton } from '../components/ui/Feedback.jsx';
 import { useCategories, useItemSearch, useBillsInvalidator } from '../hooks/useQueries.js';
 import { useDebounced } from '../hooks/useDebounced.js';
@@ -26,6 +27,9 @@ import { formatInr, formatQty, isLooseUnit, toPaise, toRupees, unitLabel } from 
 import { useT, useI18n } from '../i18n/index.jsx';
 import { tap, tapSuccess } from '../lib/haptics.js';
 import { voiceSupported, startListening, matchOrders, isConfident } from '../lib/voice.js';
+
+/** True when this bill charges something other than the shop's saved rate. */
+const repriced = (l) => l.listPrice !== undefined && l.price !== l.listPrice;
 
 const PAYMENT_MODES = [
   { value: 'cash', icon: 'payments', key: 'bill.cash' },
@@ -45,6 +49,8 @@ export default function MakeBill() {
   const invalidateBills = useBillsInvalidator();
 
   const [query, setQuery] = useState('');
+  // name typed into search that matched nothing, waiting to become an item
+  const [quickAdd, setQuickAdd] = useState(null);
   const search = useDebounced(query.trim(), 250);
   const [categoryId, setCategoryId] = useState(null);
   const [sheetOpen, setSheetOpen] = useState(true);
@@ -305,6 +311,29 @@ export default function MakeBill() {
     </Sheet>
   ) : null;
 
+  /**
+   * An item made at the counter goes straight onto the bill, and into the
+   * catalogue under the category being browsed, so the next sale finds it.
+   */
+  const quickAddSheet = (
+    <ItemSheet
+      open={quickAdd !== null}
+      onClose={() => setQuickAdd(null)}
+      categoryId={categoryId || undefined}
+      defaultName={quickAdd || ''}
+      onCreated={(item) => {
+        setQuery('');
+        if (isLooseUnit(item.unit)) {
+          setPad({ kind: 'qty', itemId: String(item.id), item, name: item.name, unit: item.unit, value: '' });
+          return;
+        }
+        bill.addItem(item);
+        setSheetOpen(true);
+        tapSuccess();
+      }}
+    />
+  );
+
   const closePad = () => setPad(null);
   const padSubmit = (value) => {
     if (!pad) return;
@@ -397,6 +426,19 @@ export default function MakeBill() {
             />
           ))}
         </div>
+      ) : search ? (
+        /* the shelf is always ahead of the catalogue: let the counter put the
+           thing in and keep billing, instead of stopping to go to Stock */
+        <EmptyState
+          icon="search_off"
+          title={t('bill.noMatch', { q: search })}
+          body={t('bill.addAndBill')}
+          actionLabel={t('bill.addNamed', { q: search })}
+          onAction={() => {
+            tap();
+            setQuickAdd(search);
+          }}
+        />
       ) : (
         <EmptyState icon="photo_camera" title={t('bill.empty')} />
       )}
@@ -414,64 +456,67 @@ export default function MakeBill() {
             animate={{ opacity: 1, height: 'auto' }}
             exit={{ opacity: 0, height: 0 }}
             transition={{ duration: 0.18 }}
-            className="py-gutter-sm flex items-center justify-between gap-gutter-sm"
+            className="py-gutter-sm flex items-center gap-gutter-sm"
           >
+            {/* name grows; rate, qty and total each hold their own column so
+                the numbers line up down the page like a paper bill */}
             <div className="min-w-0 flex-1">
               <p className="font-body text-label-lg text-light-on-surface dark:text-dark-on-surface truncate">
                 {l.name}
               </p>
-              <p className="font-body text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums flex items-center gap-1 flex-wrap">
-                {/* the rate is the thing that moves day to day, so it is the
-                    thing you can tap */}
-                <button
-                  type="button"
-                  disabled={!mayReprice}
-                  onClick={() => {
-                    tap();
-                    setPad({
-                      kind: 'price',
-                      itemId: l.itemId,
-                      name: l.name,
-                      unit: l.unit,
-                      packSize: l.packSize,
-                      value: String(toRupees(l.price)),
-                      listPrice: l.listPrice,
-                    });
-                  }}
-                  className={`inline-flex items-center gap-0.5 rounded-sm px-1 -mx-1 ${
-                    l.listPrice !== undefined && l.price !== l.listPrice
-                      ? 'bg-saffron-soft dark:bg-dark-surface-container text-light-primary dark:text-dark-primary font-semibold'
-                      : mayReprice
-                        ? 'underline decoration-dotted underline-offset-2'
-                        : ''
-                  }`}
-                >
-                  {formatInr(l.price)}
-                  {mayReprice && <Icon name="edit" size={12} />}
-                </button>
-                <span>× {formatQty(l.qty)} {unitLabel(l, { short: true })} =</span>
-                <strong className="text-teal-total dark:text-dark-secondary">
-                  {formatInr(Math.round(l.price * l.qty))}
-                </strong>
-                {l.listPrice !== undefined && l.price !== l.listPrice && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      tap();
-                      bill.resetPrice(l.itemId);
-                    }}
-                    className="text-light-primary dark:text-dark-primary underline"
-                  >
-                    {t('bill.resetRate', { price: formatInr(l.listPrice) })}
-                  </button>
-                )}
-                {typeof l.stock === 'number' && l.qty > l.stock && (
-                  <span className="text-light-error dark:text-dark-error">
-                    · only {formatQty(l.stock)} left
-                  </span>
-                )}
-              </p>
+              {(repriced(l) || (typeof l.stock === 'number' && l.qty > l.stock)) && (
+                <p className="font-body text-label-sm flex items-center gap-1 flex-wrap">
+                  {repriced(l) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        tap();
+                        bill.resetPrice(l.itemId);
+                      }}
+                      className="text-light-primary dark:text-dark-primary underline"
+                    >
+                      {t('bill.resetRate', { price: formatInr(l.listPrice) })}
+                    </button>
+                  )}
+                  {typeof l.stock === 'number' && l.qty > l.stock && (
+                    <span className="text-light-error dark:text-dark-error">
+                      only {formatQty(l.stock)} left
+                    </span>
+                  )}
+                </p>
+              )}
             </div>
+
+            {/* the rate is the thing that moves day to day, so it is the
+                thing you can tap */}
+            <button
+              type="button"
+              disabled={!mayReprice}
+              onClick={() => {
+                tap();
+                setPad({
+                  kind: 'price',
+                  itemId: l.itemId,
+                  name: l.name,
+                  unit: l.unit,
+                  packSize: l.packSize,
+                  value: String(toRupees(l.price)),
+                  listPrice: l.listPrice,
+                });
+              }}
+              className={`shrink-0 w-20 text-right font-body text-label-md tabular-nums
+                inline-flex items-center justify-end gap-0.5 rounded-sm px-1 min-h-12 ${
+                repriced(l)
+                  ? 'bg-saffron-soft dark:bg-dark-surface-container text-light-primary dark:text-dark-primary font-semibold'
+                  : mayReprice
+                    ? 'text-light-on-surface-variant dark:text-dark-on-surface-variant underline decoration-dotted underline-offset-2'
+                    : 'text-light-on-surface-variant dark:text-dark-on-surface-variant'
+              }`}
+            >
+              {formatInr(l.price)}
+              {mayReprice && <Icon name="edit" size={12} />}
+            </button>
+
             {isLooseUnit(l.unit) ? (
               <button
                 type="button"
@@ -504,6 +549,11 @@ export default function MakeBill() {
                 onChange={(qty) => bill.setQty(l.itemId, qty)}
               />
             )}
+
+            <strong className="shrink-0 w-20 text-right font-body text-label-lg tabular-nums
+              text-teal-total dark:text-dark-secondary">
+              {formatInr(Math.round(l.price * l.qty))}
+            </strong>
           </motion.div>
         ))}
       </AnimatePresence>
@@ -728,6 +778,7 @@ export default function MakeBill() {
       {extras}
       {numPad}
       {voiceSheet}
+      {quickAddSheet}
 
       {warnings.length > 0 && (
         <span className="sr-only" role="status">
