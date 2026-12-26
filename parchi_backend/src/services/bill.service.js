@@ -64,33 +64,64 @@ export async function priceBill({ shopId, lines, charges = 0, discount = 0 }, se
     .lean();
 
   const byId = new Map(items.map((i) => [String(i._id), i]));
-  const missing = ids.filter((id) => !byId.has(id));
-  if (missing.length) {
-    throw ApiError.badRequest('Some items are no longer in this shop', { itemIds: missing });
-  }
 
   // Tapping the same tile twice adds to the quantity instead of making a
   // second line -- but only at the same rate. Two rates for one item are two
   // lines, because that is what the customer is being shown.
   const merged = new Map();
   for (const l of lines) {
-    const item = byId.get(String(l.itemId));
-    if (!item) continue;
     const override = l.price === undefined || l.price === null ? null : Number(l.price);
     const key = `${String(l.itemId)}|${override ?? ''}`;
     const at = merged.get(key);
     if (at) at.qty = roundQty(at.qty + Number(l.qty));
-    else merged.set(key, { itemId: String(l.itemId), override, qty: roundQty(Number(l.qty)) });
+    else
+      merged.set(key, {
+        itemId: String(l.itemId),
+        override,
+        qty: roundQty(Number(l.qty)),
+        // what the counter had on screen, in case the item has gone
+        fallback: {
+          name: l.name,
+          unit: l.unit,
+          price: l.fallbackPrice === undefined ? null : Number(l.fallbackPrice),
+        },
+      });
   }
 
   const built = [];
   const warnings = [];
   const wantedPerItem = new Map();
 
-  for (const { itemId, override, qty } of merged.values()) {
+  for (const { itemId, override, qty, fallback } of merged.values()) {
     const item = byId.get(itemId);
+
+    // The sale happened. Nobody keeps a catalogue perfectly in step with a
+    // shelf, so a gone item is reported, not refused: the line is kept at the
+    // rate the counter charged and the bill saves.
+    if (!item) {
+      const price = override ?? fallback.price;
+      if (!fallback.name || price === null || price === undefined) {
+        warnings.push({ itemId, name: fallback.name || null, code: 'item_gone_dropped' });
+        continue;
+      }
+      built.push({
+        itemId,
+        name: fallback.name,
+        localName: '',
+        unit: fallback.unit || 'piece',
+        packSize: null,
+        price,
+        listPrice: price,
+        priceChanged: false,
+        qty,
+        amount: Math.round(price * qty),
+      });
+      warnings.push({ itemId, name: fallback.name, code: 'item_gone' });
+      continue;
+    }
+
     if (!item.isActive) {
-      throw ApiError.badRequest(`"${item.name}" was removed from the shop`, { itemId });
+      warnings.push({ itemId, name: item.name, code: 'item_inactive' });
     }
     if (!isLooseUnit(item.unit) && !Number.isInteger(qty)) {
       throw ApiError.badRequest(`"${item.name}" is sold by ${item.unit}, so the quantity must be a whole number`, {
@@ -121,7 +152,7 @@ export async function priceBill({ shopId, lines, charges = 0, discount = 0 }, se
   // the shelf is often ahead of the app, so short stock only warns
   for (const [itemId, wanted] of wantedPerItem) {
     const item = byId.get(itemId);
-    if (item.stock < wanted) {
+    if (item && item.stock < wanted) {
       warnings.push({
         itemId,
         name: item.name,
@@ -130,6 +161,14 @@ export async function priceBill({ shopId, lines, charges = 0, discount = 0 }, se
         code: 'stock_short',
       });
     }
+  }
+
+  // Everything on the bill vanished and nothing could stand in for it: there
+  // is no bill left to save, so say so rather than write an empty one.
+  if (!built.length) {
+    throw ApiError.badRequest('Nothing on this bill could be priced', {
+      itemIds: warnings.map((w) => w.itemId),
+    });
   }
 
   const itemsTotal = built.reduce((s, l) => s + l.amount, 0);

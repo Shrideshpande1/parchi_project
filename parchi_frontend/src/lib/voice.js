@@ -342,6 +342,21 @@ export function nameWords(items = []) {
 }
 
 /** 0..1, how much of the spoken words a name accounts for. */
+/**
+ * Does a spoken word name this word of an item's name?
+ *
+ * Exact, or a plural / dropped ending: "pens" is "pen", "notebooks" is
+ * "notebook". The old rule accepted any shared prefix of four letters, which
+ * made "pencils" score a perfect match against "Pen" -- so an order for nine
+ * pencils silently became nine pens.
+ */
+function wordMatch(spoken, nameWord) {
+  if (spoken === nameWord) return true;
+  const [short, long] =
+    spoken.length <= nameWord.length ? [spoken, nameWord] : [nameWord, spoken];
+  return short.length >= 3 && long.startsWith(short) && long.length - short.length <= 2;
+}
+
 function score(spokenWords, item) {
   const names = [item.name, item.localName].filter(Boolean).map(normalise);
   const meaningful = spokenWords.filter((w) => !NOISE.has(w) && w.length > 1);
@@ -354,16 +369,12 @@ function score(spokenWords, item) {
 
     let hits = 0;
     for (const w of meaningful) {
-      if (nameWords.some((n) => n === w || (w.length >= 4 && (n.startsWith(w) || w.startsWith(n))))) {
-        hits += 1;
-      }
+      if (nameWords.some((n) => wordMatch(w, n))) hits += 1;
     }
     if (!hits) continue;
 
     // reward covering the item's whole name, not just one word of it
-    const covered = nameWords.filter((n) =>
-      meaningful.some((w) => n === w || (w.length >= 4 && (n.startsWith(w) || w.startsWith(n))))
-    ).length;
+    const covered = nameWords.filter((n) => meaningful.some((w) => wordMatch(w, n))).length;
     best = Math.max(best, (hits / meaningful.length) * 0.5 + (covered / nameWords.length) * 0.5);
   }
   return best;
@@ -402,7 +413,7 @@ const widestName = (items) =>
  */
 export function matchOrders(transcripts, items = []) {
   const list = (Array.isArray(transcripts) ? transcripts : [transcripts]).filter(Boolean);
-  if (!items.length || !list.length) return { heard: list[0] || '', orders: [] };
+  if (!list.length) return { heard: '', orders: [] };
 
   const protectedWords = nameWords(items);
   const maxWindow = widestName(items);
@@ -502,8 +513,46 @@ export function matchOrders(transcripts, items = []) {
       heard: transcript,
     }));
 
-    // the alternative that heard the most items wins; ties go to the clearer one
-    const weight = (o) => o.length * 10 + o.reduce((t, x) => t + x.score, 0);
+    // "ten bags" when the shop has never sold a bag. The catalogue match
+    // found nothing, so the words were about to be thrown away along with the
+    // count said in front of them. Keep them: a thing the shop sells but has
+    // not typed in yet is the normal case, not a mishearing.
+    for (const n of numbers) {
+      if (usedNumbers.has(n.i)) continue;
+      const from = (n.through ?? n.i) + 1;
+      const words = [];
+      for (let i = from; i < tokens.length && words.length < 3; i += 1) {
+        if (taken[i] || numberAt.has(i)) break;
+        const w = tokens[i];
+        if (JOINERS.has(w)) break;
+        // a trailing "kg" or "pack" is not part of the name
+        if (NOISE.has(w)) {
+          if (words.length) break;
+          continue;
+        }
+        if (w.length < 2) break;
+        words.push(w);
+        taken[i] = true;
+      }
+      if (!words.length) continue;
+      usedNumbers.add(n.i);
+      orders.push({
+        qty: n.value,
+        matches: [],
+        score: 0,
+        words,
+        // asked for by name, priced by the shopkeeper, then saved to stock
+        unknown: words.join(' '),
+        heard: transcript,
+      });
+    }
+    orders.sort((a, b) => (a.words?.[0] ? 0 : 1) - (b.words?.[0] ? 0 : 1));
+
+    // the alternative that heard the most items wins; ties go to the clearer
+    // one. A guessed new item counts for less than a catalogue match, so a
+    // reading that recognised a real item beats one that invented a name.
+    const weight = (o) =>
+      o.reduce((t, x) => t + (x.unknown ? 4 : 10) + x.score, 0);
     if (orders.length && weight(orders) > weight(best.orders)) {
       best = { heard: transcript, orders };
     }

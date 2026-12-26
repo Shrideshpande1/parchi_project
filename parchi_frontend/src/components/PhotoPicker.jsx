@@ -2,13 +2,29 @@ import { useRef, useState } from 'react';
 import { Icon } from './ui/Icon.jsx';
 import { uploadPhoto, thumb } from '../lib/photos.js';
 import { toastError } from '../store/uiStore.js';
+import { useT } from '../i18n/index.jsx';
+
+const pickBtn =
+  'inline-flex items-center justify-center gap-1.5 min-h-10 px-2 rounded-md ' +
+  'bg-light-surface-container dark:bg-dark-surface-container ' +
+  'text-light-on-surface dark:text-dark-on-surface ' +
+  'border border-light-outline-variant dark:border-dark-outline-variant ' +
+  'font-body text-label-md disabled:opacity-60 ' +
+  'active:scale-95 transition-transform duration-tile-press';
 
 /**
- * Opens the camera straight away on a phone (capture="environment"), crops to
- * a square and uploads to Cloudinary, then reports back the stored URL.
+ * Crops a photo to a square, shrinks it on the phone and uploads it, then
+ * reports back the stored URL.
+ *
+ * Camera and gallery are two separate inputs on purpose. A single input with
+ * capture="environment" makes Android open the camera and nothing else, so
+ * there is no way to reach a photo already on the phone -- which is how most
+ * shopkeepers have their product shots.
  */
 export function PhotoPicker({ value, onChange, kind = 'item', size = 'lg', label, hint }) {
-  const input = useRef(null);
+  const t = useT();
+  const cameraInput = useRef(null);
+  const galleryInput = useRef(null);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
 
@@ -35,7 +51,7 @@ export function PhotoPicker({ value, onChange, kind = 'item', size = 'lg', label
     <div className="flex items-center gap-gutter-lg">
       <button
         type="button"
-        onClick={() => input.current?.click()}
+        onClick={() => galleryInput.current?.click()}
         aria-label={label || 'Change photo'}
         className={`relative ${dims} rounded-lg overflow-hidden shrink-0
           bg-light-surface-container dark:bg-dark-surface-container
@@ -61,19 +77,26 @@ export function PhotoPicker({ value, onChange, kind = 'item', size = 'lg', label
       </button>
 
       <div className="flex flex-col gap-gutter-sm flex-1 min-w-0">
-        <button
-          type="button"
-          onClick={() => input.current?.click()}
-          disabled={busy}
-          className="inline-flex items-center justify-center gap-2 min-h-12 px-4 rounded-md
-            bg-light-surface-container dark:bg-dark-surface-container
-            text-light-on-surface dark:text-dark-on-surface
-            border border-light-outline-variant dark:border-dark-outline-variant
-            font-body text-label-md disabled:opacity-60"
-        >
-          <Icon name="photo_camera" size={18} />
-          <span>{label || 'Take or Pick Photo'}</span>
-        </button>
+        <div className="grid grid-cols-2 gap-gutter-sm">
+          <button
+            type="button"
+            onClick={() => cameraInput.current?.click()}
+            disabled={busy}
+            className={pickBtn}
+          >
+            <Icon name="photo_camera" size={18} />
+            <span>{t('sheet.camera')}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => galleryInput.current?.click()}
+            disabled={busy}
+            className={pickBtn}
+          >
+            <Icon name="image" size={18} />
+            <span>{t('sheet.gallery')}</span>
+          </button>
+        </div>
         {hint && (
           <p className="font-body text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
             {hint}
@@ -81,12 +104,26 @@ export function PhotoPicker({ value, onChange, kind = 'item', size = 'lg', label
         )}
       </div>
 
+      {/* Kept in the layout rather than `hidden`: a display:none input ignores
+          a programmatic click in some Android WebViews, which is why the
+          button did nothing at all for some shopkeepers. */}
       <input
-        ref={input}
+        ref={cameraInput}
         type="file"
         accept="image/*"
         capture="environment"
-        hidden
+        className="sr-only"
+        tabIndex={-1}
+        aria-hidden="true"
+        onChange={handle}
+      />
+      <input
+        ref={galleryInput}
+        type="file"
+        accept="image/*"
+        className="sr-only"
+        tabIndex={-1}
+        aria-hidden="true"
         onChange={handle}
       />
     </div>

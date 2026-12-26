@@ -10,9 +10,10 @@ import { NumPad } from '../components/ui/NumPad.jsx';
 import { ItemTile } from '../components/ui/Tile.jsx';
 import { MoneyText } from '../components/ui/Money.jsx';
 import { Sheet } from '../components/ui/Sheet.jsx';
-import { QuickAddSheet } from '../components/QuickAddSheet.jsx';
+import { InlineAddRow } from '../components/InlineAddRow.jsx';
+import { QuickAddStrip } from '../components/QuickAddStrip.jsx';
 import { EmptyState, TileSkeleton } from '../components/ui/Feedback.jsx';
-import { useCategories, useItemSearch, useBillsInvalidator } from '../hooks/useQueries.js';
+import { useCategories, useItemSearch, useBillsInvalidator, useCatalogueInvalidator } from '../hooks/useQueries.js';
 import { useDebounced } from '../hooks/useDebounced.js';
 import {
   useBillStore, useBillLines, useStockWarnings,
@@ -31,6 +32,14 @@ import { voiceSupported, startListening, matchOrders, isConfident } from '../lib
 /** True when this bill charges something other than the shop's saved rate. */
 const repriced = (l) => l.listPrice !== undefined && l.price !== l.listPrice;
 
+/** "paper glass" -> "Paper Glass", so a spoken name reads like a name. */
+const titleCase = (s) =>
+  String(s || '')
+    .split(' ')
+    .filter(Boolean)
+    .map((w) => w[0].toUpperCase() + w.slice(1))
+    .join(' ');
+
 const PAYMENT_MODES = [
   { value: 'cash', icon: 'payments', key: 'bill.cash' },
   { value: 'upi', icon: 'qr_code_2', key: 'bill.upi' },
@@ -47,10 +56,15 @@ export default function MakeBill() {
   const mayReprice = isOwner || Boolean(shop?.settings?.staffCanChangePrice);
   const online = useUiStore((s) => s.online);
   const invalidateBills = useBillsInvalidator();
+  const invalidateCatalogue = useCatalogueInvalidator();
 
   const [query, setQuery] = useState('');
-  // name typed into search that matched nothing, waiting to become an item
-  const [quickAdd, setQuickAdd] = useState(null);
+  // the inline "new item" row at the top of the bill; a string is its
+  // starting name, null means the row is closed
+  const [adding, setAdding] = useState(null);
+  // things heard in a spoken order that the catalogue has never seen, waiting
+  // one at a time for the shopkeeper to say what they cost
+  const [newQueue, setNewQueue] = useState([]);
   const search = useDebounced(query.trim(), 250);
   const [categoryId, setCategoryId] = useState(null);
   const [sheetOpen, setSheetOpen] = useState(true);
@@ -114,9 +128,19 @@ export default function MakeBill() {
       invalidateBills();
       tapSuccess();
 
-      for (const w of res.warnings || []) {
-        toast(t('bill.stockShort', w), { type: 'error', ms: 4000 });
-      }
+      // The bill is saved by now, so these are counts, not a queue of toasts
+      // to tap through: one line per kind of problem, however many items.
+      const warned = res.warnings || [];
+      const tally = (...codes) => warned.filter((w) => codes.includes(w.code)).length;
+      const noun = (n) => (n === 1 ? t('common.item') : t('common.items'));
+
+      const gone = tally('item_gone', 'item_inactive');
+      const dropped = tally('item_gone_dropped');
+      const short = tally('stock_short');
+
+      if (gone) toast(t('bill.someNotInStock', { count: gone, noun: noun(gone) }), { type: 'info', ms: 4000 });
+      if (short) toast(t('bill.someShort', { count: short, noun: noun(short) }), { type: 'info', ms: 4000 });
+      if (dropped) toast(t('bill.someDropped', { count: dropped, noun: noun(dropped) }), { type: 'error', ms: 5000 });
       navigate(`/bill/${res.bill.id}`, { replace: true });
     } catch (err) {
       if (err.status === 0 || err.message?.includes('Failed to fetch')) {
@@ -169,9 +193,17 @@ export default function MakeBill() {
       // the shopkeeper the rest of the sentence.
       const added = [];
       const unclear = [];
+      const unknown = [];
       for (const order of orders) {
-        if (isConfident(order)) added.push(addSpoken(order.matches[0].item, order.qty, { quiet: true }));
-        else unclear.push(order);
+        // heard by name, but this shop has never sold one: ask the rate and
+        // it joins the catalogue on the way onto the bill
+        if (order.unknown) {
+          unknown.push({ name: titleCase(order.unknown), qty: order.qty ?? 1 });
+        } else if (isConfident(order)) {
+          added.push(addSpoken(order.matches[0].item, order.qty, { quiet: true }));
+        } else {
+          unclear.push(order);
+        }
       }
 
       const names = added.filter(Boolean);
@@ -181,6 +213,9 @@ export default function MakeBill() {
         setSheetOpen(true);
       }
 
+      // Unclear items are tapped first, then the new ones are priced: both
+      // queues want the screen, and guessing wrong costs more than waiting.
+      if (unknown.length) setNewQueue(unknown);
       if (unclear.length) setVoice({ state: 'picking', heard, queue: unclear });
       else setVoice(null);
     } catch (err) {
@@ -312,26 +347,53 @@ export default function MakeBill() {
   ) : null;
 
   /**
-   * An item made at the counter goes straight onto the bill, and into the
-   * catalogue under the category being browsed, so the next sale finds it.
+   * Creates something heard in a spoken order but never typed into the shop,
+   * at the rate just given, and puts it on the bill.
    */
-  const quickAddSheet = (
-    <QuickAddSheet
-      open={quickAdd !== null}
-      onClose={() => setQuickAdd(null)}
-      categoryId={categoryId || undefined}  /* 'none' => fixed to no category */
-      defaultName={quickAdd || ''}
-      onAdded={(item, qty) => {
-        setQuery('');
-        bill.addItem(item, qty);
-        setSheetOpen(true);
-      }}
-    />
-  );
+  async function createSpokenItem({ name, qty }, pricePaise) {
+    try {
+      const { item } = await api.items.create({
+        categoryId: null,
+        name,
+        price: pricePaise,
+        unit: 'piece',
+        stock: 0,
+      });
+      invalidateCatalogue();
+      bill.addItem(item, qty);
+      setSheetOpen(true);
+      tapSuccess();
+    } catch (err) {
+      toastError(err);
+    }
+  }
 
-  const closePad = () => setPad(null);
+  // One price at a time: the pad closes itself on submit, so the next unknown
+  // is opened from here once it has.
+  useEffect(() => {
+    if (pad || !newQueue.length) return;
+    const next = newQueue[0];
+    setPad({
+      kind: 'newItem',
+      name: next.name,
+      qty: next.qty,
+      unit: 'piece',
+      value: '',
+    });
+  }, [pad, newQueue]);
+
+  const closePad = () => {
+    // dismissing a price question drops that item rather than asking again
+    if (pad?.kind === 'newItem') setNewQueue((q) => q.slice(1));
+    setPad(null);
+  };
+
   const padSubmit = (value) => {
     if (!pad) return;
+    if (pad.kind === 'newItem') {
+      createSpokenItem({ name: pad.name, qty: pad.qty }, toPaise(value));
+      return;
+    }
     if (pad.kind === 'qty') {
       // counted goods never sell as 2.5 glasses
       const qty = isLooseUnit(pad.unit) ? value : Math.max(0, Math.round(value));
@@ -351,14 +413,22 @@ export default function MakeBill() {
       open
       onClose={closePad}
       onSubmit={padSubmit}
-      title={pad.kind === 'qty' ? t('bill.howMuch', { name: pad.name }) : t('bill.todaysRate', { name: pad.name })}
+      title={
+        pad.kind === 'qty'
+          ? t('bill.howMuch', { name: pad.name })
+          : pad.kind === 'newItem'
+            ? t('bill.newRate', { name: pad.name })
+            : t('bill.todaysRate', { name: pad.name })
+      }
       subtitle={
         pad.kind === 'price' && pad.listPrice !== undefined
           ? t('bill.shopRate', { price: formatInr(pad.listPrice) })
-          : undefined
+          : pad.kind === 'newItem'
+            ? t('bill.newRateHint', { qty: formatQty(pad.qty) })
+            : undefined
       }
       initial={pad.value}
-      prefix={pad.kind === 'price' ? '\u20B9' : ''}
+      prefix={pad.kind === 'qty' ? '' : '\u20B9'}
       suffix={pad.kind === 'qty' ? unitLabel(pad, { short: true }) : t('bill.perUnit', { unit: unitLabel(pad, { short: true }) })}
       allowDecimal={pad.kind !== 'qty' || isLooseUnit(pad.unit)}
       maxDecimals={pad.kind === 'qty' ? (isLooseUnit(pad.unit) ? 3 : 0) : 2}
@@ -389,6 +459,28 @@ export default function MakeBill() {
 
   const grid = (
     <>
+      {/* same strip as Home: the things this shop bills most, one tap away,
+          above the categories so it is the first thing in reach */}
+      {!search && (
+        <QuickAddStrip
+          onPick={(item) => {
+            if (isLooseUnit(item.unit)) {
+              setPad({
+                kind: 'qty',
+                itemId: String(item.id),
+                item,
+                name: item.name,
+                unit: item.unit,
+                value: '',
+              });
+              return;
+            }
+            bill.addItem(item);
+            setSheetOpen(true);
+          }}
+        />
+      )}
+
       <nav aria-label="Categories" className="flex items-center gap-gutter-sm overflow-x-auto pb-1 lg:flex-wrap lg:overflow-visible">
         <Chip active={!categoryId} onClick={() => setCategoryId(null)}>
           {t('bill.allItems')}
@@ -446,7 +538,8 @@ export default function MakeBill() {
           actionLabel={t('bill.addNamed', { q: search })}
           onAction={() => {
             tap();
-            setQuickAdd(search);
+            setAdding(search);
+            setSheetOpen(true);
           }}
         />
       ) : (
@@ -457,6 +550,16 @@ export default function MakeBill() {
 
   const billLines = (
     <div className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
+      {adding !== null && (
+        <InlineAddRow
+          defaultName={adding}
+          onCancel={() => setAdding(null)}
+          onAdded={(item, qty) => {
+            setQuery('');
+            bill.addItem(item, qty);
+          }}
+        />
+      )}
       <AnimatePresence initial={false}>
         {lines.map((l) => (
           <motion.div
@@ -579,7 +682,7 @@ export default function MakeBill() {
           </motion.div>
         ))}
       </AnimatePresence>
-      {!lines.length && (
+      {!lines.length && adding === null && (
         <p className="py-gutter-lg text-center font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
           {t('bill.empty')}
         </p>
@@ -693,7 +796,8 @@ export default function MakeBill() {
               type="button"
               onClick={() => {
                 tap();
-                setQuickAdd(query.trim());
+                setAdding(query.trim());
+                setSheetOpen(true);
               }}
               aria-label={t('bill.addItem')}
               title={t('bill.addItem')}
@@ -760,31 +864,59 @@ export default function MakeBill() {
           bg-light-surface dark:bg-dark-surface rounded-t-xl
           border-t border-light-outline-variant dark:border-dark-outline-variant shadow-2xl pb-safe"
       >
-        <button
-          type="button"
-          onClick={() => setSheetOpen((v) => !v)}
-          className="w-full px-gutter-lg pt-gutter-xs pb-gutter-sm flex flex-col items-center gap-gutter-xs border-b border-light-outline-variant dark:border-dark-outline-variant"
-        >
-          <span className="w-10 h-1 rounded-full bg-light-outline-variant dark:bg-dark-outline-variant" />
-          <div className="w-full flex items-center justify-between pt-1">
-            <div className="flex items-center gap-gutter-sm">
-              <Icon name="receipt_long" size={16} className="text-saffron" />
-              <span className="font-body text-title-md text-light-on-surface dark:text-dark-on-surface">
+        <div className="w-full px-gutter-lg pt-gutter-xs pb-gutter-sm flex flex-col items-center gap-gutter-xs border-b border-light-outline-variant dark:border-dark-outline-variant">
+          <button
+            type="button"
+            onClick={() => setSheetOpen((v) => !v)}
+            aria-label={t('bill.currentBill')}
+            className="w-full flex justify-center py-1"
+          >
+            <span className="w-10 h-1 rounded-full bg-light-outline-variant dark:bg-dark-outline-variant" />
+          </button>
+          <div className="w-full flex items-center justify-between">
+            <div className="flex items-center gap-gutter-sm min-w-0">
+              <Icon name="receipt_long" size={16} className="text-saffron shrink-0" />
+              <span className="font-body text-title-md text-light-on-surface dark:text-dark-on-surface truncate">
                 {t('bill.currentBill')}
               </span>
-              <span className="px-2 py-0.5 rounded-full bg-teal-soft dark:bg-dark-secondary-container text-teal-total dark:text-dark-on-secondary-container font-body text-label-sm tabular-nums">
+              <span className="shrink-0 px-2 py-0.5 rounded-full bg-teal-soft dark:bg-dark-secondary-container text-teal-total dark:text-dark-on-secondary-container font-body text-label-sm tabular-nums">
                 {count} {count === 1 ? t('common.item') : t('common.items')}
               </span>
+              {/* straight to a blank row: the fastest path to something the
+                  catalogue has never heard of */}
+              <button
+                type="button"
+                onClick={() => {
+                  tap();
+                  setAdding('');
+                  setSheetOpen(true);
+                }}
+                aria-label={t('bill.addItem')}
+                title={t('bill.addItem')}
+                className="shrink-0 h-7 w-7 rounded-full bg-saffron-soft dark:bg-dark-surface-container
+                  text-light-primary dark:text-dark-primary border border-saffron/40
+                  flex items-center justify-center
+                  active:scale-95 transition-transform duration-tile-press"
+              >
+                <Icon name="add" size={16} />
+              </button>
             </div>
-            <Icon
-              name="keyboard_arrow_down"
-              size={18}
-              className={`text-light-on-surface-variant dark:text-dark-on-surface-variant transition-transform duration-sheet-enter ${
-                sheetOpen ? '' : 'rotate-180'
-              }`}
-            />
+            <button
+              type="button"
+              onClick={() => setSheetOpen((v) => !v)}
+              aria-label={t('bill.currentBill')}
+              className="shrink-0 h-7 w-7 flex items-center justify-center"
+            >
+              <Icon
+                name="keyboard_arrow_down"
+                size={18}
+                className={`text-light-on-surface-variant dark:text-dark-on-surface-variant transition-transform duration-sheet-enter ${
+                  sheetOpen ? '' : 'rotate-180'
+                }`}
+              />
+            </button>
           </div>
-        </button>
+        </div>
 
         <AnimatePresence initial={false}>
           {sheetOpen && (
@@ -817,7 +949,6 @@ export default function MakeBill() {
       {extras}
       {numPad}
       {voiceSheet}
-      {quickAddSheet}
 
       {warnings.length > 0 && (
         <span className="sr-only" role="status">

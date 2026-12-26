@@ -15,6 +15,8 @@ import { useAuthStore, useShop, useIsOwner } from '../store/authStore.js';
 import { formatInr } from '../lib/money.js';
 import { rankItems } from '../lib/search.js';
 import { PackSheet } from '../components/PackPicker.jsx';
+import { QuickAddStrip } from '../components/QuickAddStrip.jsx';
+import { useBillStore } from '../store/billStore.js';
 
 export default function Home() {
   const t = useT();
@@ -33,9 +35,11 @@ export default function Home() {
   const summary = useSummary('today');
   const lowStock = useLowStock();
   const results = useItemSearch(search);
+  const addToBill = useBillStore((s) => s.addItem);
 
   const searching = search.length > 0;
   const lowCount = lowStock.data?.length || 0;
+
 
   // the same forgiving matcher the item search uses: a category is found by a
   // misspelling or by its Hindi name too
@@ -60,40 +64,52 @@ export default function Home() {
       />
 
       <PageBody>
-        <section className="flex flex-col gap-gutter-md">
-          <Button size="lg" full icon="add_shopping_cart" onClick={() => navigate('/bill/new')}>
+        {/* one row across the top: search, what is running low, and the bill
+            button. Three stacked blocks were half the screen before a single
+            category was visible. */}
+        <section className="flex items-center gap-gutter-sm">
+          <div className="flex-1 min-w-0">
+            <SearchInput
+              placeholder={t('home.searchPlaceholder')}
+              aria-label={t('home.searchPlaceholder')}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </div>
+
+          {lowCount > 0 && (
+            <button
+              type="button"
+              onClick={() => navigate('/stock?low=1')}
+              aria-label={`${t('home.runningLow')}: ${lowCount}`}
+              title={`${t('home.runningLow')}: ${lowStock.data
+                .slice(0, 3)
+                .map((i) => i.name)
+                .join(' · ')}`}
+              className="relative shrink-0 h-10 w-10 rounded-md flex items-center justify-center
+                bg-light-surface dark:bg-dark-surface
+                border border-light-outline-variant dark:border-dark-outline-variant
+                active:scale-95 transition-transform duration-tile-press"
+            >
+              <Icon name="warning" size={18} className="text-warning" />
+              <span
+                className="absolute -top-1 -right-1 min-w-4 h-4 px-1 rounded-full
+                  bg-light-error-container text-light-on-error-container
+                  font-body text-label-sm tabular-nums flex items-center justify-center"
+              >
+                {lowCount}
+              </span>
+            </button>
+          )}
+
+          <Button
+            icon="add_shopping_cart"
+            className="shrink-0"
+            onClick={() => navigate('/bill/new')}
+          >
             {t('home.makeBill')}
           </Button>
-          <SearchInput
-            placeholder={t('home.searchPlaceholder')}
-            aria-label={t('home.searchPlaceholder')}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
         </section>
-
-        {lowCount > 0 && !searching && (
-          <button
-            type="button"
-            onClick={() => navigate('/stock?low=1')}
-            className="card px-gutter-lg py-gutter-md flex items-center justify-between gap-gutter-md text-left"
-          >
-            <span className="flex items-center gap-gutter-md min-w-0">
-              <Icon name="warning" size={22} className="text-warning shrink-0" />
-              <span className="min-w-0">
-                <span className="block font-body text-label-lg text-light-on-surface dark:text-dark-on-surface">
-                  {t('home.runningLow')}
-                </span>
-                <span className="block font-body text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
-                  {lowStock.data.slice(0, 3).map((i) => i.name).join(' · ')}
-                </span>
-              </span>
-            </span>
-            <span className="px-2.5 py-1 rounded-full bg-light-error-container text-light-on-error-container font-body text-label-sm tabular-nums shrink-0">
-              {lowCount}
-            </span>
-          </button>
-        )}
 
         {searching && (
           <section className="flex flex-col gap-gutter-md">
@@ -121,6 +137,15 @@ export default function Home() {
               </p>
             )}
           </section>
+        )}
+
+        {!searching && (
+          <QuickAddStrip
+            onPick={(item) => {
+              addToBill(item);
+              navigate('/bill/new');
+            }}
+          />
         )}
 
         <section className="flex flex-col gap-gutter-md">

@@ -58,6 +58,7 @@ export default function Settings() {
   const [packSheet, setPackSheet] = useState(false);
   const [confirmOut, setConfirmOut] = useState(false);
   const [printerName, setPrinterName] = useState(printer.rememberedName());
+  const [printerState, setPrinterState] = useState(printer.status());
   // Chrome only lets an install be offered while it has handed us a prompt,
   // and that can arrive after this screen is already open
   const [canInstall, setCanInstall] = useState(() => install.installable());
@@ -97,6 +98,21 @@ export default function Settings() {
       setSaving(false);
     }
   }
+
+  // Picks the paired printer back up by itself on a reload, and follows the
+  // link while this screen is open: an idle drop reconnects on its own, so
+  // the row says "Reconnecting", never "Not paired".
+  useEffect(() => {
+    const off = printer.onStatusChange((state, name) => {
+      setPrinterState(state);
+      if (name) setPrinterName(name);
+    });
+    printer.restore().then((name) => {
+      if (name) setPrinterName(name);
+      setPrinterState(printer.status());
+    });
+    return off;
+  }, []);
 
   async function pairPrinter() {
     try {
@@ -179,11 +195,19 @@ export default function Settings() {
             value={
               !printer.isSupported()
                 ? t('settings.printerUnsupported')
-                : printerName
-                  ? t('settings.printerConnected', { name: printerName })
-                  : t('settings.printerNone')
+                : !printerName
+                  ? t('settings.printerNone')
+                  : printerState === 'connected'
+                    ? t('settings.printerConnected', { name: printerName })
+                    : t('settings.printerReconnecting', { name: printerName })
             }
-            valueClass={printerName ? 'text-success' : undefined}
+            valueClass={
+              printerName
+                ? printerState === 'connected'
+                  ? 'text-success'
+                  : 'text-warning'
+                : undefined
+            }
             onClick={printer.isSupported() ? pairPrinter : undefined}
             right={
               printerName ? (

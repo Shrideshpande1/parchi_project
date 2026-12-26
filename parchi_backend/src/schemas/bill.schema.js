@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { objectId, paise, pageQuery } from './common.js';
 import { PAYMENT_MODES } from '../models/Bill.js';
+import { UNITS } from '../models/Item.js';
 
 const line = z.object({
   itemId: objectId,
@@ -15,6 +16,13 @@ const line = z.object({
   // Today's rate for this bill only, in paise. Left out, the catalogue price
   // is used. It never rewrites the item.
   price: paise.max(10000000, 'That price is too large').optional(),
+  // Read only when the item is no longer in the catalogue -- deleted, or made
+  // on a phone whose shop has since been rebuilt. A sale that already happened
+  // must not be lost because the catalogue moved on, so the bill falls back to
+  // what the counter had on screen.
+  name: z.string().trim().min(1).max(80).optional(),
+  unit: z.enum(UNITS).optional(),
+  fallbackPrice: paise.max(10000000, 'That price is too large').optional(),
 });
 
 const customer = z.object({

@@ -208,6 +208,12 @@ export const useBillStore = create(
 function payloadLine(l) {
   const line = { itemId: l.itemId, qty: l.qty };
   if (l.listPrice !== undefined && l.price !== l.listPrice) line.price = l.price;
+  // Only read by the server when the item has gone from the catalogue. The
+  // normal path still reprices from the catalogue, so these change nothing
+  // for a line whose item is still there.
+  if (l.name) line.name = l.name;
+  if (l.unit) line.unit = l.unit;
+  if (typeof l.price === 'number') line.fallbackPrice = l.price;
   return line;
 }
 

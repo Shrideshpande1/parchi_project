@@ -16,7 +16,8 @@
     "test:search": "node tests/search.mjs",
     "test:voice": "node tests/voice.mjs",
     "test:bill": "node tests/bill.mjs",
-    "test:store": "node tests/store.mjs"
+    "test:store": "node tests/store.mjs",
+    "test:printer": "node tests/printer.mjs"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.62.11",
