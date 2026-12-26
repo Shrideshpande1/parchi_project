@@ -13,8 +13,9 @@ const pickBtn =
   'active:scale-95 transition-transform duration-tile-press';
 
 /**
- * Crops a photo to a square, shrinks it on the phone and uploads it, then
- * reports back the stored URL.
+ * Shrinks a photo on the phone and uploads it, then reports back the stored
+ * URL. Item and category photos are cropped to a square for their tile; a shop
+ * logo keeps its own shape, square or wide.
  *
  * Camera and gallery are two separate inputs on purpose. A single input with
  * capture="environment" makes Android open the camera and nothing else, so
@@ -28,7 +29,12 @@ export function PhotoPicker({ value, onChange, kind = 'item', size = 'lg', label
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
 
-  const dims = { sm: 'w-20 h-20', lg: 'w-24 h-24' }[size];
+  // A logo is whatever shape it is: show it in a wide box, whole, on white.
+  // Item photos stay square, because the tile they end up in is square.
+  const isLogo = kind === 'logo';
+  const dims = isLogo
+    ? { sm: 'w-28 h-16', lg: 'w-32 h-20' }[size]
+    : { sm: 'w-20 h-20', lg: 'w-24 h-24' }[size];
 
   async function handle(e) {
     const file = e.target.files?.[0];
@@ -58,7 +64,11 @@ export function PhotoPicker({ value, onChange, kind = 'item', size = 'lg', label
           border border-light-outline-variant dark:border-dark-outline-variant`}
       >
         {value ? (
-          <img src={thumb(value, 240)} alt="" className="w-full h-full object-cover" />
+          <img
+            src={thumb(value, 240, { fit: isLogo })}
+            alt=""
+            className={`w-full h-full ${isLogo ? 'object-contain p-1 bg-white' : 'object-cover'}`}
+          />
         ) : (
           <span className="w-full h-full flex items-center justify-center">
             <Icon name="add_a_photo" size={28} className="text-saffron" />

@@ -82,6 +82,14 @@ export async function summary({ shopId, from, to }) {
 
 /** Best sellers inside the range, by quantity or by money. */
 export async function topItems({ shopId, from, to, limit = 8, by = 'qty' }) {
+  const order = {
+    amount: { amount: -1 },
+    // what was billed most recently, for the quick-add strip: the thing just
+    // sold is the thing most likely to be sold again in the next minute
+    recent: { lastSold: -1 },
+    qty: { qty: -1 },
+  }[by] || { qty: -1 };
+
   const rows = await Bill.aggregate([
     { $match: { shopId: oid(shopId), status: 'active', createdAt: { $gte: from, $lte: to } } },
     { $unwind: '$lines' },
@@ -92,9 +100,10 @@ export async function topItems({ shopId, from, to, limit = 8, by = 'qty' }) {
         qty: { $sum: '$lines.qty' },
         amount: { $sum: '$lines.amount' },
         bills: { $sum: 1 },
+        lastSold: { $max: '$createdAt' },
       },
     },
-    { $sort: by === 'amount' ? { amount: -1 } : { qty: -1 } },
+    { $sort: order },
     { $limit: limit },
   ]);
 
@@ -111,6 +120,7 @@ export async function topItems({ shopId, from, to, limit = 8, by = 'qty' }) {
       qty: r.qty,
       amount: r.amount,
       bills: r.bills,
+      lastSold: r.lastSold || null,
       imageUrl: m.imageUrl || '',
       unit: m.unit || 'piece',
       price: m.price ?? null,

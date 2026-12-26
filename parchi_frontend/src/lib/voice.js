@@ -58,6 +58,11 @@ export function startListening({
   let graceTimer = null;
   let hardTimer = null;
   let speaking = false;
+  // Chrome's continuous mode ends by itself constantly, and on a shop's 4G it
+  // also drops the recognition socket. Both are picked back up, but a restart
+  // that is itself failing must not spin: these bound it.
+  let restarts = 0;
+  let restartTimer = null;
   // assigned inside the promise, called from stop() -- without this, tapping
   // the button would leave the promise hanging for ever
   let finish = () => {};
@@ -86,6 +91,7 @@ export function startListening({
       clearTimeout(silenceTimer);
       clearTimeout(graceTimer);
       clearTimeout(hardTimer);
+      clearTimeout(restartTimer);
       stopping = true;
       try {
         rec?.abort();
@@ -158,18 +164,39 @@ export function startListening({
           finish(new Error('no_microphone'));
           return;
         }
+        // Chrome does the recognition on Google's servers, so a shop on a weak
+        // mobile signal gets 'network' in the middle of an order. Ending there
+        // is what made the microphone switch itself off mid-sentence. Let the
+        // restart in onend handle it; the restart cap stops it spinning when
+        // the connection is genuinely gone.
+        if (e.error === 'network') {
+          onState?.('reconnecting');
+          return;
+        }
         finish(new Error(e.error || 'voice_failed'));
       };
 
       r.onend = () => {
         if (settled || stopping) return;
-        // Chrome ends a continuous session on its own; pick it straight back up
-        try {
-          rec = build();
-          rec.start();
-        } catch {
-          finish();
+        // Chrome ends a continuous session on its own; pick it straight back up.
+        // The gap is deliberate: starting the instant the old session ends is
+        // refused as 'already started' on some Android builds.
+        restarts += 1;
+        if (restarts > 40) {
+          finish(new Error('voice_failed'));
+          return;
         }
+        clearTimeout(restartTimer);
+        restartTimer = setTimeout(() => {
+          if (settled || stopping) return;
+          try {
+            rec = build();
+            rec.start();
+            if (speaking) onState?.('speaking');
+          } catch {
+            finish();
+          }
+        }, 120);
       };
 
       return r;

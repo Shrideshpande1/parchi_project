@@ -26,6 +26,10 @@ const emptyBill = () => ({
   discount: 0,
   paymentMode: 'cash',
   note: '',
+  // The saved bill this one is being written to replace, if any:
+  // { id, billNo }. A bill is a financial record and is never rewritten in
+  // place, so editing one means writing a fresh bill and voiding the old.
+  replacing: null,
   startedAt: Date.now(),
 });
 
@@ -95,6 +99,14 @@ export const useBillStore = create(
       },
 
       removeItem: (itemId) => get().setQty(itemId, 0),
+
+      /** The catalogue name changed under us -- keep the open bill in step. */
+      renameLine: (itemId, name) =>
+        set((s) => {
+          const line = s.lines[String(itemId)];
+          if (!line) return s;
+          return { lines: { ...s.lines, [String(itemId)]: { ...line, name } } };
+        }),
 
       setCustomer: (customer) => set((s) => ({ customer: { ...s.customer, ...customer } })),
       setCharges: (charges) => set({ charges: Math.max(0, Number(charges) || 0) }),
@@ -167,6 +179,47 @@ export const useBillStore = create(
         set({ ...emptyBill(), lines: next, customer: { name: '', phone: '', ...(customer || {}) } });
       },
 
+      /**
+       * Opens a saved bill for editing.
+       *
+       * Unlike loadFrom, nothing is dropped and nothing is repriced: this has
+       * to come back exactly as it was billed, today's rates included, or the
+       * "edit" would quietly change the amounts. The catalogue is consulted
+       * only for things the bill does not carry -- stock and the picture --
+       * and for the shop's current rate, so the line still knows when it is
+       * being charged at something other than the shelf price.
+       */
+      editBill: (bill, catalogue = []) => {
+        const byId = new Map(catalogue.map((i) => [String(i.id), i]));
+        const next = {};
+        for (const l of bill.lines || []) {
+          const id = String(l.itemId);
+          const item = byId.get(id);
+          next[id] = {
+            itemId: id,
+            name: l.name || item?.name || '',
+            localName: l.localName || item?.localName || '',
+            price: l.price,
+            listPrice: item ? item.price : (l.listPrice ?? l.price),
+            unit: l.unit || item?.unit || 'piece',
+            packSize: l.packSize ?? item?.packSize ?? null,
+            imageUrl: item?.imageUrl || '',
+            stock: item?.stock,
+            qty: l.qty,
+          };
+        }
+        set({
+          ...emptyBill(),
+          lines: next,
+          customer: { name: '', phone: '', ...(bill.customer || {}) },
+          charges: bill.charges || 0,
+          discount: bill.discount || 0,
+          paymentMode: bill.paymentMode || 'cash',
+          note: bill.note || '',
+          replacing: { id: bill.id, billNo: bill.billNo },
+        });
+      },
+
       /** The body POST /bills expects. */
       toPayload: () => {
         const s = get();
@@ -193,6 +246,8 @@ export const useBillStore = create(
         paymentMode: s.paymentMode,
         note: s.note,
         held: s.held,
+        // survives a reload mid-edit, or the replaced bill would never be voided
+        replacing: s.replacing,
         startedAt: s.startedAt,
       }),
     }

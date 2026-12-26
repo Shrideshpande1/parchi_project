@@ -9,7 +9,7 @@ import { Stepper } from '../components/ui/Stepper.jsx';
 import { NumPad } from '../components/ui/NumPad.jsx';
 import { ItemTile } from '../components/ui/Tile.jsx';
 import { MoneyText } from '../components/ui/Money.jsx';
-import { Sheet } from '../components/ui/Sheet.jsx';
+import { Sheet, ConfirmDialog } from '../components/ui/Sheet.jsx';
 import { InlineAddRow } from '../components/InlineAddRow.jsx';
 import { QuickAddStrip } from '../components/QuickAddStrip.jsx';
 import { EmptyState, TileSkeleton } from '../components/ui/Feedback.jsx';
@@ -28,6 +28,7 @@ import { formatInr, formatQty, isLooseUnit, toPaise, toRupees, unitLabel } from 
 import { useT, useI18n } from '../i18n/index.jsx';
 import { tap, tapSuccess } from '../lib/haptics.js';
 import { voiceSupported, startListening, matchOrders, isConfident } from '../lib/voice.js';
+import { soundsLike } from '../lib/search.js';
 
 /** True when this bill charges something other than the shop's saved rate. */
 const repriced = (l) => l.listPrice !== undefined && l.price !== l.listPrice;
@@ -62,9 +63,21 @@ export default function MakeBill() {
   // the inline "new item" row at the top of the bill; a string is its
   // starting name, null means the row is closed
   const [adding, setAdding] = useState(null);
-  // things heard in a spoken order that the catalogue has never seen, waiting
-  // one at a time for the shopkeeper to say what they cost
-  const [newQueue, setNewQueue] = useState([]);
+  // Things heard in a spoken order that the catalogue did not match. They sit
+  // in the bill as editable rows rather than a queue of keypads: the
+  // recogniser mishears, so the name needs correcting at least as often as
+  // the price needs typing.
+  const [drafts, setDrafts] = useState([]);
+  // a line whose name is being corrected in place: { itemId, value }
+  const [renaming, setRenaming] = useState(null);
+  // bumped after each save so the add row remounts: a fresh, empty, focused
+  // row is what someone adding a second thing wants, not their last entry
+  const [addKey, setAddKey] = useState(0);
+  const [confirmClear, setConfirmClear] = useState(false);
+  const dragFrom = useRef(null);
+  // the drawer has three heights, not two: shut, the usual peek, and dragged
+  // up to fill the screen for a long bill
+  const [sheetTall, setSheetTall] = useState(false);
   const search = useDebounced(query.trim(), 250);
   const [categoryId, setCategoryId] = useState(null);
   const [sheetOpen, setSheetOpen] = useState(true);
@@ -111,6 +124,15 @@ export default function MakeBill() {
     if (!lines.length) return;
     setSaving(true);
     const payload = bill.toPayload();
+    const replacing = bill.replacing;
+    // a replacement has to void the bill it replaces, and voiding needs the
+    // server: queueing one offline would leave both bills standing
+    if (replacing && !online) {
+      setSaving(false);
+      toast(t('bill.editNeedsOnline'), { type: 'error', ms: 4000 });
+      return;
+    }
+    let voided = false;
 
     try {
       if (!online) {
@@ -123,6 +145,15 @@ export default function MakeBill() {
         return;
       }
 
+      // The old bill goes first. If this order were reversed and the void
+      // failed, the shop would be left with two live bills for one sale --
+      // counted twice in the day's takings and twice out of stock. This way a
+      // failure leaves the stock back on the shelf and the lines still at the
+      // counter, ready to save again.
+      if (replacing) {
+        await api.bills.void(replacing.id, `Replaced by a corrected bill`);
+        voided = true;
+      }
       const res = await api.bills.create(payload);
       bill.clear();
       invalidateBills();
@@ -137,13 +168,30 @@ export default function MakeBill() {
       const gone = tally('item_gone', 'item_inactive');
       const dropped = tally('item_gone_dropped');
       const short = tally('stock_short');
+      const rounded = tally('qty_rounded');
 
       if (gone) toast(t('bill.someNotInStock', { count: gone, noun: noun(gone) }), { type: 'info', ms: 4000 });
       if (short) toast(t('bill.someShort', { count: short, noun: noun(short) }), { type: 'info', ms: 4000 });
+      if (rounded) toast(t('bill.someRounded', { count: rounded, noun: noun(rounded) }), { type: 'info', ms: 4000 });
       if (dropped) toast(t('bill.someDropped', { count: dropped, noun: noun(dropped) }), { type: 'error', ms: 5000 });
       navigate(`/bill/${res.bill.id}`, { replace: true });
     } catch (err) {
-      if (err.status === 0 || err.message?.includes('Failed to fetch')) {
+      // The server never got the bill: the browser could not reach it, or
+      // something in front of it (a dev proxy, a gateway) answered for it with
+      // no error body of its own. Our own API always sends one, so a bodyless
+      // 5xx means the request died short of the handler.
+      //
+      // Queueing is safe here: every queued bill carries a clientId the server
+      // treats as an idempotency key, so a retry cannot bill twice.
+      const unreachable =
+        err.status === 0 ||
+        err.message?.includes('Failed to fetch') ||
+        (err.status >= 500 && err.code === 'request_failed') ||
+        err.status === 502 ||
+        err.status === 503 ||
+        err.status === 504;
+      // the bill being replaced is still live: queueing now would double it
+      if (unreachable && (!replacing || voided)) {
         const queued = enqueueBill(payload, { shop, snapshot: lines });
         bill.clear();
         toast(t('bill.queued'), { type: 'info' });
@@ -172,12 +220,15 @@ export default function MakeBill() {
     // and ends on silence, on the button, or at the 20s cap
     const handle = startListening({
       locale,
+      // 2.5s of silence after a long order felt like the app had hung
+      silenceMs: 1500,
       onPartial: (heard) => setVoice((v) => (v ? { ...v, heard } : v)),
       onState: (mic) => setVoice((v) => (v ? { ...v, mic } : v)),
     });
     listener.current = handle;
     try {
       const transcripts = await handle.promise;
+      setVoice((v) => (v ? { ...v, state: 'working' } : v));
       const catalogue = items.all;
       // one sentence can hold several orders: "char paper glass do steel plate"
       const { heard, orders } = matchOrders(transcripts, catalogue);
@@ -198,7 +249,24 @@ export default function MakeBill() {
         // heard by name, but this shop has never sold one: ask the rate and
         // it joins the catalogue on the way onto the bill
         if (order.unknown) {
-          unknown.push({ name: titleCase(order.unknown), qty: order.qty ?? 1 });
+          // Nothing in the catalogue is spelt like what was heard. Before
+          // making the shopkeeper type a price, try the sounds: the recogniser
+          // returns "Pace" for "Pens", which is a different word on paper
+          // and the same one out loud.
+          // A sound-alike is never billed on its own: "books" and "Bags"
+          // are one sound apart and nothing alike, so the shopkeeper confirms.
+          // One tap in the picker, rather than a price typed from scratch.
+          const alike = soundsLike(order.unknown, items.all);
+          if (alike.length) {
+            unclear.push({
+              qty: order.qty ?? 1,
+              words: [titleCase(order.unknown)],
+              spoken: titleCase(order.unknown),
+              matches: alike.map((item) => ({ item, score: 0.5 })),
+            });
+          } else {
+            unknown.push({ name: titleCase(order.unknown), qty: order.qty ?? 1 });
+          }
         } else if (isConfident(order)) {
           added.push(addSpoken(order.matches[0].item, order.qty, { quiet: true }));
         } else {
@@ -215,7 +283,10 @@ export default function MakeBill() {
 
       // Unclear items are tapped first, then the new ones are priced: both
       // queues want the screen, and guessing wrong costs more than waiting.
-      if (unknown.length) setNewQueue(unknown);
+      if (unknown.length) {
+        setDrafts(unknown.map((u, i) => ({ key: `v${Date.now()}-${i}`, ...u })));
+        setSheetOpen(true);
+      }
       if (unclear.length) setVoice({ state: 'picking', heard, queue: unclear });
       else setVoice(null);
     } catch (err) {
@@ -261,6 +332,31 @@ export default function MakeBill() {
     return `${formatQty(qty)} \u00d7 ${item.name}`;
   }
 
+  /**
+   * Corrects a name the recogniser got wrong.
+   *
+   * The line is bound to a catalogue item and the server reprices from the
+   * catalogue, so renaming only this line would not reach the receipt. This
+   * renames the item itself -- owner-only, like every other catalogue edit.
+   * Bills already saved keep the name they were printed with, because a bill
+   * stores its own copy.
+   */
+  async function commitRename() {
+    const at = renaming;
+    setRenaming(null);
+    const name = at?.value.trim();
+    if (!at || !name || name === at.was) return;
+    // shown straight away; the catalogue catches up when the write lands
+    bill.renameLine(at.itemId, name);
+    try {
+      await api.items.update(at.itemId, { name });
+      invalidateCatalogue();
+    } catch (err) {
+      bill.renameLine(at.itemId, at.was);
+      toastError(err);
+    }
+  }
+
   /** Takes the next unclear order off the queue once one is settled. */
   function nextUnclear() {
     setVoice((v) => {
@@ -270,15 +366,46 @@ export default function MakeBill() {
     });
   }
 
+  /**
+   * "None of these" on a word the catalogue never had. Skipping it outright
+   * would drop something the shopkeeper said out loud, so it becomes a row to
+   * price instead.
+   */
+  function skipUnclear() {
+    const o = voice?.queue?.[0];
+    if (o?.spoken) {
+      setDrafts((q) => [
+        ...q,
+        { key: `v${Date.now()}-${q.length}`, name: o.spoken, qty: o.qty ?? 1 },
+      ]);
+      setSheetOpen(true);
+    }
+    nextUnclear();
+  }
+
   const current = voice?.queue?.[0];
   const voiceSheet = voice ? (
     <Sheet
       open
-      onClose={voice.state === 'listening' ? cancelVoice : () => setVoice(null)}
+      onClose={
+        voice.state === 'listening'
+          ? cancelVoice
+          : voice.state === 'working'
+            ? () => {}
+            : () => setVoice(null)
+      }
       title={t('bill.listening')}
     >
       <div className="flex flex-col gap-gutter-md pb-safe">
-        {voice.state === 'listening' ? (
+        {voice.state === 'working' ? (
+          /* the order is in; say so rather than leaving a dead sheet */
+          <div className="flex flex-col items-center gap-gutter-md py-gutter-lg">
+            <Icon name="progress_activity" size={34} className="text-saffron animate-spin" />
+            <p aria-live="polite" className="font-body text-body-lg text-center px-gutter-md">
+              {t('bill.readingOrder')}
+            </p>
+          </div>
+        ) : voice.state === 'listening' ? (
           <div className="flex flex-col items-center gap-gutter-md py-gutter-lg">
             <span className="relative flex items-center justify-center w-20 h-20 rounded-full bg-saffron text-on-saffron">
               <span className="absolute inset-0 rounded-full bg-saffron/40 animate-ping" />
@@ -288,6 +415,14 @@ export default function MakeBill() {
               {voice.heard ||
                 t(voice.mic === 'starting' ? 'bill.micStarting' : 'bill.speakNow')}
             </p>
+            {/* the recognition runs on Google's servers, so a weak signal
+                drops it mid-order. It picks itself back up; say so rather
+                than let the screen look frozen */}
+            {voice.mic === 'reconnecting' && (
+              <p className="font-body text-label-sm text-warning text-center">
+                {t('bill.micReconnecting')}
+              </p>
+            )}
             {/* keep talking, pause as long as you like -- this is the end */}
             <Button
               size="lg"
@@ -337,8 +472,8 @@ export default function MakeBill() {
                 </button>
               ))}
             </div>
-            <Button variant="ghost" full onClick={nextUnclear}>
-              {t('common.skip')}
+            <Button variant="ghost" full onClick={skipUnclear}>
+              {current.spoken ? t('bill.noneOfThese') : t('common.skip')}
             </Button>
           </>
         ) : null}
@@ -346,54 +481,10 @@ export default function MakeBill() {
     </Sheet>
   ) : null;
 
-  /**
-   * Creates something heard in a spoken order but never typed into the shop,
-   * at the rate just given, and puts it on the bill.
-   */
-  async function createSpokenItem({ name, qty }, pricePaise) {
-    try {
-      const { item } = await api.items.create({
-        categoryId: null,
-        name,
-        price: pricePaise,
-        unit: 'piece',
-        stock: 0,
-      });
-      invalidateCatalogue();
-      bill.addItem(item, qty);
-      setSheetOpen(true);
-      tapSuccess();
-    } catch (err) {
-      toastError(err);
-    }
-  }
-
-  // One price at a time: the pad closes itself on submit, so the next unknown
-  // is opened from here once it has.
-  useEffect(() => {
-    if (pad || !newQueue.length) return;
-    const next = newQueue[0];
-    setPad({
-      kind: 'newItem',
-      name: next.name,
-      qty: next.qty,
-      unit: 'piece',
-      value: '',
-    });
-  }, [pad, newQueue]);
-
-  const closePad = () => {
-    // dismissing a price question drops that item rather than asking again
-    if (pad?.kind === 'newItem') setNewQueue((q) => q.slice(1));
-    setPad(null);
-  };
+  const closePad = () => setPad(null);
 
   const padSubmit = (value) => {
     if (!pad) return;
-    if (pad.kind === 'newItem') {
-      createSpokenItem({ name: pad.name, qty: pad.qty }, toPaise(value));
-      return;
-    }
     if (pad.kind === 'qty') {
       // counted goods never sell as 2.5 glasses
       const qty = isLooseUnit(pad.unit) ? value : Math.max(0, Math.round(value));
@@ -424,7 +515,9 @@ export default function MakeBill() {
         pad.kind === 'price' && pad.listPrice !== undefined
           ? t('bill.shopRate', { price: formatInr(pad.listPrice) })
           : pad.kind === 'newItem'
-            ? t('bill.newRateHint', { qty: formatQty(pad.qty) })
+            ? `${t('bill.newRateHint', { qty: formatQty(pad.qty) })}${
+                pad.of > 1 ? ` \u00b7 ${t('bill.ofTotal', { at: pad.at, of: pad.of })}` : ''
+              }`
             : undefined
       }
       initial={pad.value}
@@ -434,7 +527,11 @@ export default function MakeBill() {
       maxDecimals={pad.kind === 'qty' ? (isLooseUnit(pad.unit) ? 3 : 0) : 2}
       submitLabel={pad.kind === 'qty' ? t('common.add') : t('common.done')}
       quick={
-        pad.kind !== 'qty'
+        // the shop's own rate, one tap away: this is what the "reset to {price}"
+        // link used to do before it cost every row a second line
+        pad.kind === 'price' && pad.listPrice !== undefined
+          ? [{ label: formatInr(pad.listPrice), value: toRupees(pad.listPrice) }]
+          : pad.kind !== 'qty'
           ? []
           : isLooseUnit(pad.unit)
             ? [
@@ -552,16 +649,39 @@ export default function MakeBill() {
     <div className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
       {adding !== null && (
         <InlineAddRow
+          key={addKey}
           defaultName={adding}
+          catalogue={items.all}
           onCancel={() => setAdding(null)}
           onAdded={(item, qty) => {
             setQuery('');
             bill.addItem(item, qty);
+            // stay open on a blank row: one thing missing from the shelf is
+            // usually several
+            setAdding('');
+            setAddKey((k) => k + 1);
           }}
         />
       )}
+      {/* Heard, but not recognised. Each gets its own editable row rather than
+          a keypad in turn: the recogniser mishears "Pens" as "Pace", and the
+          name has to be correctable before the price means anything. */}
+      {drafts.map((d) => (
+        <InlineAddRow
+          key={d.key}
+          defaultName={d.name}
+          defaultQty={d.qty}
+          catalogue={items.all}
+          autoFocus={false}
+          onCancel={() => setDrafts((q) => q.filter((x) => x.key !== d.key))}
+          onAdded={(item, qty) => {
+            setDrafts((q) => q.filter((x) => x.key !== d.key));
+            bill.addItem(item, qty);
+          }}
+        />
+      ))}
       <AnimatePresence initial={false}>
-        {lines.map((l) => (
+        {lines.map((l, i) => (
           <motion.div
             key={l.itemId}
             layout
@@ -569,36 +689,57 @@ export default function MakeBill() {
             animate={{ opacity: 1, height: 'auto' }}
             exit={{ opacity: 0, height: 0 }}
             transition={{ duration: 0.18 }}
-            className="py-gutter-sm flex flex-wrap items-center gap-x-gutter-sm gap-y-gutter-xs"
+            className="py-gutter-xs flex flex-wrap items-center gap-x-gutter-sm gap-y-0"
           >
-            {/* On a phone the name takes a row of its own -- squeezed between
-                three number columns it was down to one letter. From sm up
-                everything sits on one line, name left, numbers in columns. */}
-            <div className="w-full sm:w-auto sm:flex-1 min-w-0">
-              <p className="font-body text-label-lg text-light-on-surface dark:text-dark-on-surface truncate">
-                {l.name}
-              </p>
-              {(repriced(l) || (typeof l.stock === 'number' && l.qty > l.stock)) && (
-                <p className="font-body text-label-sm flex items-center gap-1 flex-wrap">
-                  {repriced(l) && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        tap();
-                        bill.resetPrice(l.itemId);
-                      }}
-                      className="text-light-primary dark:text-dark-primary underline"
-                    >
-                      {t('bill.resetRate', { price: formatInr(l.listPrice) })}
-                    </button>
-                  )}
+            {/* The name keeps a row of its own on a phone -- between three
+                number columns it was down to one letter -- so the line number
+                rides with it rather than taking a column of its own. */}
+            <div className="w-full sm:w-auto sm:flex-1 min-w-0 flex items-center gap-1">
+              <span className="shrink-0 w-4 text-right font-body text-label-sm tabular-nums
+                text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                {i + 1}
+              </span>
+              {renaming?.itemId === l.itemId ? (
+                <input
+                  autoFocus
+                  value={renaming.value}
+                  onChange={(e) => setRenaming((r) => ({ ...r, value: e.target.value }))}
+                  onBlur={commitRename}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') e.currentTarget.blur();
+                    else if (e.key === 'Escape') setRenaming(null);
+                  }}
+                  aria-label={t('bill.renameItem')}
+                  className="w-full h-7 px-1.5 rounded-md font-body text-label-lg
+                    bg-light-surface-container-low dark:bg-dark-surface-container
+                    border border-saffron text-light-on-surface dark:text-dark-on-surface
+                    focus:outline-none"
+                />
+              ) : (
+                <button
+                  type="button"
+                  disabled={!isOwner}
+                  onClick={() => {
+                    tap();
+                    setRenaming({ itemId: l.itemId, value: l.name, was: l.name });
+                  }}
+                  title={isOwner ? t('bill.renameItem') : undefined}
+                  className="w-full text-left font-body text-label-lg
+                    text-light-on-surface dark:text-dark-on-surface truncate"
+                >
                   {typeof l.stock === 'number' && l.qty > l.stock && (
-                    <span className="text-light-error dark:text-dark-error">
-                      only {formatQty(l.stock)} left
-                    </span>
+                    <span
+                      title={`Only ${formatQty(l.stock)} left`}
+                      className="inline-block w-1.5 h-1.5 rounded-full bg-warning mr-1 align-middle"
+                    />
                   )}
-                </p>
+                  {l.name}
+                </button>
               )}
+              {/* Short stock and a typed rate used to cost a whole second
+                  line each. The shelf is the shopkeeper's business, not a
+                  warning to read on every row: a dot says it, and the rate
+                  button is already highlighted when it has been changed. */}
             </div>
 
             {/* the rate is the thing that moves day to day, so it is the
@@ -679,10 +820,26 @@ export default function MakeBill() {
               text-teal-total dark:text-dark-secondary">
               {formatInr(Math.round(l.price * l.qty))}
             </strong>
+
+            {/* Stepping down to zero also clears a line, but that is twenty
+                taps on a line of twenty. */}
+            <button
+              type="button"
+              onClick={() => {
+                tap();
+                bill.removeItem(l.itemId);
+              }}
+              aria-label={`${t('common.remove')} ${l.name}`}
+              className="shrink-0 w-6 h-7 rounded-md flex items-center justify-center
+                text-light-on-surface-variant dark:text-dark-on-surface-variant
+                active:scale-95 transition-transform duration-tile-press"
+            >
+              <Icon name="close" size={15} />
+            </button>
           </motion.div>
         ))}
       </AnimatePresence>
-      {!lines.length && adding === null && (
+      {!lines.length && adding === null && !drafts.length && (
         <p className="py-gutter-lg text-center font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
           {t('bill.empty')}
         </p>
@@ -770,6 +927,29 @@ export default function MakeBill() {
           </>
         }
       />
+
+      {/* Replacing a saved bill looks exactly like writing a new one, so say
+          which bill is about to be voided and offer a way out. */}
+      {bill.replacing && (
+        <div className="px-gutter-lg py-gutter-xs flex items-center gap-gutter-sm
+          bg-saffron-soft dark:bg-dark-surface-container">
+          <Icon name="edit" size={14} className="text-saffron shrink-0" />
+          <span className="min-w-0 flex-1 font-body text-label-sm text-light-on-surface dark:text-dark-on-surface truncate">
+            {t('bill.replacing', { billNo: bill.replacing.billNo })}
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              tap();
+              bill.clear();
+              navigate(-1);
+            }}
+            className="shrink-0 font-body text-label-sm text-light-error dark:text-dark-error"
+          >
+            {t('common.cancel')}
+          </button>
+        </div>
+      )}
 
       {/* phone: full-width picker with a pull-up bill sheet.
           tablet (lg+): tiles on the left, the live bill on the right. */}
@@ -865,11 +1045,40 @@ export default function MakeBill() {
           border-t border-light-outline-variant dark:border-dark-outline-variant shadow-2xl pb-safe"
       >
         <div className="w-full px-gutter-lg pt-gutter-xs pb-gutter-sm flex flex-col items-center gap-gutter-xs border-b border-light-outline-variant dark:border-dark-outline-variant">
+          {/* drag it like a drawer, or tap it: a grab handle that only
+              answers taps is a handle that looks broken */}
           <button
             type="button"
-            onClick={() => setSheetOpen((v) => !v)}
+            onClick={() => {
+              setSheetOpen((v) => !v);
+              setSheetTall(false);
+            }}
+            onPointerDown={(e) => {
+              dragFrom.current = e.clientY;
+            }}
+            onPointerUp={(e) => {
+              const from = dragFrom.current;
+              dragFrom.current = null;
+              if (from === null) return;
+              const moved = from - e.clientY;
+              // a real drag decides on its own; anything smaller is a tap and
+              // the click handler above deals with it
+              if (Math.abs(moved) < 12) return;
+              e.preventDefault();
+              // one drag moves one step, so a long pull up does not shoot past
+              // the peek straight to full screen and back
+              if (moved > 0) {
+                if (sheetOpen) setSheetTall(true);
+                else setSheetOpen(true);
+              } else if (sheetTall) {
+                setSheetTall(false);
+              } else {
+                setSheetOpen(false);
+              }
+            }}
             aria-label={t('bill.currentBill')}
-            className="w-full flex justify-center py-1"
+            aria-expanded={sheetOpen}
+            className="w-full flex justify-center py-1.5 touch-none"
           >
             <span className="w-10 h-1 rounded-full bg-light-outline-variant dark:bg-dark-outline-variant" />
           </button>
@@ -882,6 +1091,26 @@ export default function MakeBill() {
               <span className="shrink-0 px-2 py-0.5 rounded-full bg-teal-soft dark:bg-dark-secondary-container text-teal-total dark:text-dark-on-secondary-container font-body text-label-sm tabular-nums">
                 {count} {count === 1 ? t('common.item') : t('common.items')}
               </span>
+              {/* Nothing is loading here: these rows are waiting on the
+                  shopkeeper, not on the network. A spinner said the opposite
+                  and made the screen look hung. */}
+              {drafts.length > 0 && (
+                <button
+                  type="button"
+                  aria-live="polite"
+                  onClick={() => {
+                    tap();
+                    setSheetOpen(true);
+                  }}
+                  className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full
+                    bg-saffron-soft dark:bg-dark-surface-container
+                    text-light-primary dark:text-dark-primary font-body text-label-sm tabular-nums
+                    active:scale-95 transition-transform duration-tile-press"
+                >
+                  <Icon name="edit" size={12} />
+                  {t('bill.pendingPrices', { n: drafts.length })}
+                </button>
+              )}
               {/* straight to a blank row: the fastest path to something the
                   catalogue has never heard of */}
               <button
@@ -901,20 +1130,40 @@ export default function MakeBill() {
                 <Icon name="add" size={16} />
               </button>
             </div>
-            <button
-              type="button"
-              onClick={() => setSheetOpen((v) => !v)}
-              aria-label={t('bill.currentBill')}
-              className="shrink-0 h-7 w-7 flex items-center justify-center"
-            >
-              <Icon
-                name="keyboard_arrow_down"
-                size={18}
-                className={`text-light-on-surface-variant dark:text-dark-on-surface-variant transition-transform duration-sheet-enter ${
-                  sheetOpen ? '' : 'rotate-180'
-                }`}
-              />
-            </button>
+            <div className="flex items-center gap-gutter-xs shrink-0">
+              {/* throw the whole bill away: the customer walked off, or it
+                  was started on the wrong counter */}
+              {lines.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setConfirmClear(true)}
+                  aria-label={t('bill.clearBill')}
+                  title={t('bill.clearBill')}
+                  className="h-7 w-7 rounded-full flex items-center justify-center
+                    text-light-error dark:text-dark-error
+                    active:scale-95 transition-transform duration-tile-press"
+                >
+                  <Icon name="close" size={18} />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setSheetOpen((v) => !v);
+                  setSheetTall(false);
+                }}
+                aria-label={t('bill.currentBill')}
+                className="h-7 w-7 flex items-center justify-center"
+              >
+                <Icon
+                  name="keyboard_arrow_down"
+                  size={18}
+                  className={`text-light-on-surface-variant dark:text-dark-on-surface-variant transition-transform duration-sheet-enter ${
+                    sheetOpen ? '' : 'rotate-180'
+                  }`}
+                />
+              </button>
+            </div>
           </div>
         </div>
 
@@ -927,7 +1176,16 @@ export default function MakeBill() {
               transition={{ duration: 0.22, ease: [0.2, 0, 0, 1] }}
               className="overflow-hidden"
             >
-              <div className="max-h-52 overflow-y-auto px-gutter-lg py-gutter-sm">{billLines}</div>
+              <div
+                className={`overflow-y-auto px-gutter-lg py-gutter-sm ${
+                  // dragged up: as much of the bill as the screen will hold.
+                  // Otherwise a peek -- taller when rows are waiting to be
+                  // priced, since those are taller than a billed line.
+                  sheetTall ? 'max-h-[78vh]' : drafts.length ? 'max-h-[55vh]' : 'max-h-52'
+                }`}
+              >
+                {billLines}
+              </div>
             </motion.div>
           )}
         </AnimatePresence>
@@ -949,6 +1207,22 @@ export default function MakeBill() {
       {extras}
       {numPad}
       {voiceSheet}
+
+      <ConfirmDialog
+        open={confirmClear}
+        title={t('bill.clearBill')}
+        body={t('bill.clearBillBody', { n: lines.length })}
+        confirmLabel={t('bill.clearBill')}
+        danger
+        onConfirm={() => {
+          bill.clear();
+          setDrafts([]);
+          setAdding(null);
+          setConfirmClear(false);
+          toast(t('bill.cleared'), { type: 'info' });
+        }}
+        onClose={() => setConfirmClear(false)}
+      />
 
       {warnings.length > 0 && (
         <span className="sr-only" role="status">

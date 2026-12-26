@@ -296,3 +296,51 @@ export function rankNamed(query, list = [], { limit = 120 } = {}) {
 
 /** Does this query match this one item at all? Used for keeping a tile shown. */
 export const matchesItem = (query, item) => rankItems(query, [item]).length > 0;
+
+/**
+ * A last resort for a word that was misheard, not mistyped.
+ *
+ * Speech recognition does not return a near-miss of the word that was said;
+ * it returns a different real word that sounds like it. "Pens" comes back as
+ * "Pace". The letters are three edits apart, so rankItems scores that at
+ * nothing, but the sounds are one consonant apart: "pk" against "pn".
+ *
+ * So this compares the phonetic codes rather than the spellings, and insists
+ * on the same opening sound, which is the part a recogniser almost never gets
+ * wrong. Without that guard "Bags" would drift onto "Pen" as readily.
+ *
+ * Only for suggesting a correction the user then taps. Never for filtering a
+ * search: it is deliberately loose, and loose is wrong for a shop screen.
+ */
+export function soundsLike(query, items = [], { limit = 3 } = {}) {
+  const qWords = tokens(query).filter((w) => !isNumeric(w) && w.length >= 3);
+  if (!qWords.length) return [];
+  const qCodes = qWords.map(phonetic).filter((c) => c.length >= 2);
+  if (!qCodes.length) return [];
+
+  const scored = [];
+  for (const item of items) {
+    let top = 0;
+    for (const field of fieldsOf(item)) {
+      for (const word of field) {
+        if (isNumeric(word) || word.length < 3) continue;
+        const nCode = phonetic(word);
+        if (nCode.length < 2) continue;
+        for (const qCode of qCodes) {
+          if (qCode[0] !== nCode[0]) continue; // the first sound has to hold
+          // a two-sound code has no room to be two edits wrong and still be
+          // the same word, so the shorter the code the stricter the limit
+          const tol = Math.min(qCode.length, nCode.length) <= 3 ? 1 : 2;
+          const d = editDistance(qCode, nCode, tol);
+          if (d > tol) continue;
+          const s = 1 - d / (tol + 1);
+          if (s > top) top = s;
+        }
+      }
+    }
+    if (top > 0) scored.push({ item, score: top });
+  }
+
+  scored.sort((a, b) => b.score - a.score || a.item.name.localeCompare(b.item.name));
+  return scored.slice(0, limit).map((s) => s.item);
+}

@@ -44,7 +44,11 @@ export function ReceiptPaper({ bill, shop, upi, id = 'receipt-paper' }) {
             alt=""
             // html2canvas needs this to put a cross-origin logo in the PDF
             crossOrigin="anonymous"
-            className="w-12 h-12 object-contain mx-auto mb-1"
+            // A square box cost a banner-shaped logo everything: fitted into
+            // 48x48 it came out 48 wide and a few pixels tall. Height is what
+            // is capped; the width is the paper's, and the aspect is the
+            // logo's own.
+            className="max-h-12 max-w-full w-auto object-contain mx-auto mb-1"
           />
         )}
         <h2 className="font-mono text-mono-lg tracking-tight text-light-on-surface uppercase">
@@ -71,14 +75,20 @@ export function ReceiptPaper({ bill, shop, upi, id = 'receipt-paper' }) {
       <table className="w-full text-mono-sm tabular-nums">
         <thead>
           <tr className="border-b border-dashed border-light-outline text-left text-light-on-surface-variant">
+            <th className="py-1 pr-1 font-medium w-4 text-right">#</th>
             <th className="py-1 font-medium">{t('receipt.item')}</th>
             <th className="py-1 text-center font-medium">{t('receipt.qty')}</th>
             <th className="py-1 text-right font-medium">{t('receipt.amount')}</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-dotted divide-light-outline-variant">
-          {bill.lines.map((l) => (
+          {bill.lines.map((l, i) => (
             <tr key={l.itemId}>
+              {/* counting the lines off the paper should not mean reading
+                  every name again */}
+              <td className="py-1.5 pr-1 align-top text-right text-light-on-surface-variant">
+                {i + 1}
+              </td>
               <td className="py-1.5 pr-1">
                 {l.name}
                 <br />

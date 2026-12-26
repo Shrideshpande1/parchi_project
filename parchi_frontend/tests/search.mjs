@@ -6,7 +6,7 @@
  * No browser anywhere in src/lib/search.js, which is why this works.
  */
 import {
-  tokens, phonetic, romanise, editDistance, wordScore, rankItems, normalise,
+  tokens, phonetic, romanise, editDistance, wordScore, rankItems, normalise, soundsLike,
 } from '../src/lib/search.js';
 
 let pass = 0;
@@ -116,6 +116,29 @@ ok('both words narrow it', names('paper glass').length === 2, names('paper glass
 ok('steel plate is exact', names('steel plate')[0] === 'Steel Plate');
 ok('word order does not matter', names('plate steel')[0] === 'Steel Plate');
 ok('a typo in one word is forgiven', names('steal plate')[0] === 'Steel Plate', names('steal plate'));
+
+section('misheard, not misspelt');
+// what the recogniser actually returns for a stationery shop's order
+const STATIONERY = [
+  { id: 'p', name: 'Pen' },
+  { id: 'c', name: 'Pencil' },
+  { id: 'b', name: 'Bag' },
+  { id: 'n', name: 'Notebook' },
+  { id: 's', name: 'Sharpener' },
+  { id: 'g', name: 'Ghasni' },
+];
+const heard = (q) => soundsLike(q, STATIONERY).map((i) => i.name);
+
+ok('rankItems cannot rescue "pace"', rankItems('pace', STATIONERY).length === 0);
+ok('"pace" offers Pen', heard('pace').includes('Pen'), heard('pace'));
+ok('"peace" offers Pen', heard('peace').includes('Pen'), heard('peace'));
+ok('"bags" does not drift onto Pen', !heard('bags').includes('Pen'), heard('bags'));
+ok('"bags" still finds Bag', heard('bags').includes('Bag'), heard('bags'));
+ok('a different first sound is refused', heard('tyre').length === 0, heard('tyre'));
+ok('nonsense stays empty', heard('xyz').length === 0, heard('xyz'));
+ok('a number alone is not a name', heard('400').length === 0, heard('400'));
+ok('at most three are offered', heard('pace').length <= 3, heard('pace'));
+ok('an empty catalogue is fine', soundsLike('pace', []).length === 0);
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

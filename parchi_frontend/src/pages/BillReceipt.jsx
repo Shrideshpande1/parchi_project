@@ -2,13 +2,14 @@ import { useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { Screen, AppBar } from '../components/layout/Shell.jsx';
-import { Button } from '../components/ui/Button.jsx';
+import { Button, IconButton } from '../components/ui/Button.jsx';
 import { Badge } from '../components/ui/Money.jsx';
 import { Icon } from '../components/ui/Icon.jsx';
 import { ConfirmDialog } from '../components/ui/Sheet.jsx';
 import { ErrorState, Spinner } from '../components/ui/Feedback.jsx';
 import { ReceiptPaper } from '../components/ReceiptPaper.jsx';
-import { useBill, useBillsInvalidator } from '../hooks/useQueries.js';
+import { useBill, useBillsInvalidator, useItemSearch } from '../hooks/useQueries.js';
+import { useBillStore } from '../store/billStore.js';
 import { api } from '../lib/api.js';
 import { queuedBills } from '../lib/offlineQueue.js';
 import { upiPayload } from '../lib/upi.js';
@@ -31,6 +32,8 @@ export default function BillReceipt() {
 
   const [busy, setBusy] = useState(null);
   const [confirmVoid, setConfirmVoid] = useState(false);
+  // only for the stock and picture a saved line does not carry
+  const items = useItemSearch('');
   // some customers pay cash and do not want a payment QR on their copy
   const [withUpi, setWithUpi] = useState(true);
   const [waLink, setWaLink] = useState(null);
@@ -122,6 +125,12 @@ export default function BillReceipt() {
 
   const pdf = () => run('pdf', () => downloadPdf(paperRef.current, filename));
 
+  /** Reopens this bill at the counter; Save Bill there replaces it. */
+  function editBill() {
+    useBillStore.getState().editBill(bill, items.all || []);
+    navigate('/bill/new');
+  }
+
   async function voidBill() {
     setConfirmVoid(false);
     await run('void', async () => {
@@ -174,7 +183,7 @@ export default function BillReceipt() {
         )}
       </main>
 
-      <footer className="sticky bottom-0 z-20 bg-light-surface dark:bg-dark-surface border-t border-light-outline-variant dark:border-dark-outline-variant px-gutter-lg py-gutter-md flex flex-col gap-gutter-sm pb-safe">
+      <footer className="sticky bottom-0 z-20 bg-light-surface dark:bg-dark-surface border-t border-light-outline-variant dark:border-dark-outline-variant px-gutter-lg py-gutter-sm flex flex-col gap-1.5 pb-safe">
         {waLink && (
           <a
             href={waLink}
@@ -189,17 +198,17 @@ export default function BillReceipt() {
         )}
 
         {shopInfo.upiId && (
-          <label className="flex items-center justify-between gap-gutter-sm min-h-9 font-body text-label-md
+          <label className="flex items-center justify-between gap-gutter-sm min-h-7 font-body text-label-sm
             text-light-on-surface-variant dark:text-dark-on-surface-variant">
             <span className="flex items-center gap-1.5">
-              <Icon name="qr_code_2" size={16} />
+              <Icon name="qr_code_2" size={14} />
               {t('receipt.upiOnBill')}
             </span>
             <input
               type="checkbox"
               checked={withUpi}
               onChange={(e) => setWithUpi(e.target.checked)}
-              className="w-5 h-5 accent-saffron"
+              className="w-4 h-4 accent-saffron"
             />
           </label>
         )}
@@ -216,19 +225,36 @@ export default function BillReceipt() {
           </Button>
         </div>
 
-        <Button variant="secondary" full icon="add_shopping_cart" onClick={() => navigate('/bill/new')}>
-          {t('receipt.next')}
-        </Button>
-
-        {isOwner && !offline && bill.status !== 'void' && (
-          <button
-            type="button"
-            onClick={() => setConfirmVoid(true)}
-            className="min-h-10 font-body text-label-md text-light-error dark:text-dark-error"
+        {/* Make Next Bill, Edit and Void were a stacked row each and pushed
+            the receipt itself off the screen. The two owner actions are rare
+            and self-evident as icons, so they sit beside the one that is not.
+            Edit reopens this bill at the counter: a bill is a financial record
+            and is never rewritten in place, so saving there writes a fresh
+            bill and voids this one. Both are owner-only, because voiding moves
+            stock back onto the shelf. */}
+        <div className="flex items-center gap-gutter-sm">
+          <Button
+            variant="secondary"
+            icon="add_shopping_cart"
+            className="flex-1"
+            onClick={() => navigate('/bill/new')}
           >
-            {t('receipt.void')}
-          </button>
-        )}
+            {t('receipt.next')}
+          </Button>
+
+          {isOwner && !offline && bill.status !== 'void' && (
+            <>
+              <IconButton icon="edit" label={t('receipt.edit')} size={40} onClick={editBill} />
+              <IconButton
+                icon="delete"
+                label={t('receipt.void')}
+                size={40}
+                onClick={() => setConfirmVoid(true)}
+                className="text-light-error dark:text-dark-error"
+              />
+            </>
+          )}
+        </div>
       </footer>
 
       <ConfirmDialog

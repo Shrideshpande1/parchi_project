@@ -1,4 +1,6 @@
 import { qrMatrix } from './upi.js';
+import { monoBitmap } from './mono.js';
+import { imgSrc } from './photos.js';
 import { formatAmount, formatQty } from './money.js';
 import { receiptStamp } from './format.js';
 
@@ -51,16 +53,25 @@ class Encoder {
     return this.line(l.slice(0, COLS - r.length - 1) + ' '.repeat(gap) + r);
   }
 
-  /** GS v 0 raster bitmap -- used for the UPI QR. */
+  /**
+   * GS v 0 raster bitmap: the UPI QR, and the shop's logo.
+   *
+   * `matrix` is one byte per pixel, non-zero meaning black. A square QR gives
+   * `size`; a logo gives `width` and `height`, because a shop's mark is not
+   * square and squashing it to fit looks like a mistake.
+   */
   image(matrix, scale = 4) {
-    const { size, data } = matrix;
-    const px = size * scale;
+    const { data } = matrix;
+    const srcW = matrix.width ?? matrix.size;
+    const srcH = matrix.height ?? matrix.size;
+    const px = srcW * scale;
+    const rows = srcH * scale;
     const bytesPerRow = Math.ceil(px / 8);
-    const bitmap = new Uint8Array(bytesPerRow * px);
+    const bitmap = new Uint8Array(bytesPerRow * rows);
 
-    for (let y = 0; y < px; y += 1) {
+    for (let y = 0; y < rows; y += 1) {
       for (let x = 0; x < px; x += 1) {
-        const on = data[Math.floor(y / scale) * size + Math.floor(x / scale)];
+        const on = data[Math.floor(y / scale) * srcW + Math.floor(x / scale)];
         if (on) bitmap[y * bytesPerRow + (x >> 3)] |= 0x80 >> (x & 7);
       }
     }
@@ -68,7 +79,7 @@ class Encoder {
     return this.raw([
       GS, 0x76, 0x30, 0x00,
       bytesPerRow & 0xff, (bytesPerRow >> 8) & 0xff,
-      px & 0xff, (px >> 8) & 0xff,
+      rows & 0xff, (rows >> 8) & 0xff,
     ]).raw(bitmap);
   }
 
@@ -95,7 +106,25 @@ export async function encodeReceipt({ bill, shop, upi }) {
   const e = new Encoder();
   e.init();
 
-  e.align('center').bold(true).size(1);
+  e.align('center');
+
+  // The logo never reached the paper before: only the QR was ever rasterised,
+  // so a shop that had uploaded one still printed a plain text header.
+  if (shop.logoUrl) {
+    try {
+      // The head is 384 dots across. Capping the logo at 192 printed every
+      // shop's mark at half the paper's width, which is worst for a wide one:
+      // a banner-shaped logo came out a thin strip. monoBitmap fits inside the
+      // box without stretching and never scales up, so a tall or small logo is
+      // unaffected by the wider cap.
+      const logo = await monoBitmap(imgSrc(shop.logoUrl), { width: 384, height: 120 });
+      if (logo) e.image(logo, 1).feed(1);
+    } catch {
+      // no logo is better than no bill
+    }
+  }
+
+  e.bold(true).size(1);
   e.line(asciiOnly(shop.name).toUpperCase().slice(0, COLS));
   e.size(0).bold(false);
   if (shop.address) wrap(asciiOnly(shop.address), COLS).forEach((l) => e.line(l));
@@ -108,14 +137,20 @@ export async function encodeReceipt({ bill, shop, upi }) {
   }
   e.rule('-');
 
-  e.pair('ITEM', 'QTY   AMT');
+  e.pair('#  ITEM', 'QTY   AMT');
   e.rule('-');
-  for (const l of bill.lines) {
-    wrap(asciiOnly(l.name) || 'Item', COLS).forEach((part) => e.line(part));
+  // Numbered so the shopkeeper and the customer can count the lines down the
+  // paper without re-reading the names. The number sits in its own 3-column
+  // gutter and wrapped names line up under the first one, not under the digit.
+  const SNO = 3;
+  bill.lines.forEach((l, i) => {
+    const no = `${i + 1}.`.padEnd(SNO, ' ');
+    const parts = wrap(asciiOnly(l.name) || 'Item', COLS - SNO);
+    parts.forEach((part, k) => e.line((k === 0 ? no : ' '.repeat(SNO)) + part));
     const unit = l.packSize ? `${l.unit}/${l.packSize}` : l.unit;
-    const rate = `  @${formatAmount(l.price)}/${asciiOnly(unit)}${l.priceChanged ? '*' : ''}`;
+    const rate = `${' '.repeat(SNO)}@${formatAmount(l.price)}/${asciiOnly(unit)}${l.priceChanged ? '*' : ''}`;
     e.pair(rate, `${formatQty(l.qty)}  ${formatAmount(l.amount)}`);
-  }
+  });
   e.rule('-');
 
   if (bill.charges) e.pair('Extra charge', formatAmount(bill.charges));

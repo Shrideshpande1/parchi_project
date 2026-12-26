@@ -99,11 +99,14 @@ export async function priceBill({ shopId, lines, charges = 0, discount = 0 }, se
     // shelf, so a gone item is reported, not refused: the line is kept at the
     // rate the counter charged and the bill saves.
     if (!item) {
-      const price = override ?? fallback.price;
-      if (!fallback.name || price === null || price === undefined) {
-        warnings.push({ itemId, name: fallback.name || null, code: 'item_gone_dropped' });
+      // A name is the one thing a line cannot do without: a receipt that says
+      // nothing sold is worse than no line. A missing rate is not a reason to
+      // drop it -- it goes on at zero and the shopkeeper can see it there.
+      if (!fallback.name) {
+        warnings.push({ itemId, name: null, code: 'item_gone_dropped' });
         continue;
       }
+      const price = override ?? fallback.price ?? 0;
       built.push({
         itemId,
         name: fallback.name,
@@ -123,10 +126,18 @@ export async function priceBill({ shopId, lines, charges = 0, discount = 0 }, se
     if (!item.isActive) {
       warnings.push({ itemId, name: item.name, code: 'item_inactive' });
     }
+    // Counted goods do not sell in halves, but a bill is a record of a sale
+    // that already happened. Refusing it over a stray decimal strands the
+    // whole bill at the counter, so the quantity is rounded and reported.
+    let billedQty = qty;
     if (!isLooseUnit(item.unit) && !Number.isInteger(qty)) {
-      throw ApiError.badRequest(`"${item.name}" is sold by ${item.unit}, so the quantity must be a whole number`, {
+      billedQty = Math.max(1, Math.round(qty));
+      warnings.push({
         itemId,
-        unit: item.unit,
+        name: item.name,
+        requested: qty,
+        billed: billedQty,
+        code: 'qty_rounded',
       });
     }
 
@@ -141,12 +152,12 @@ export async function priceBill({ shopId, lines, charges = 0, discount = 0 }, se
       price,
       listPrice,
       priceChanged: price !== listPrice,
-      qty,
+      qty: billedQty,
       // paise are integers: a part-kilo line has to round somewhere
-      amount: Math.round(price * qty),
+      amount: Math.round(price * billedQty),
     });
 
-    wantedPerItem.set(itemId, roundQty((wantedPerItem.get(itemId) || 0) + qty));
+    wantedPerItem.set(itemId, roundQty((wantedPerItem.get(itemId) || 0) + billedQty));
   }
 
   // the shelf is often ahead of the app, so short stock only warns

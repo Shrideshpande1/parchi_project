@@ -118,11 +118,11 @@ export function useSummary(range = 'today') {
   });
 }
 
-export function useTopItems(range = 'month', limit = 8) {
+export function useTopItems(range = 'month', limit = 8, by = 'qty') {
   const shopId = useShopKey();
   return useQuery({
-    queryKey: ['top-items', shopId, range, limit],
-    queryFn: () => api.reports.topItems({ range, limit }),
+    queryKey: ['top-items', shopId, range, limit, by],
+    queryFn: () => api.reports.topItems({ range, limit, by }),
     enabled: Boolean(shopId),
     select: (d) => d.items,
     staleTime: 60_000,

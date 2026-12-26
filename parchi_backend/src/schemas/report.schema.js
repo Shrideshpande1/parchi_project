@@ -8,5 +8,5 @@ export const summaryQuery = z.object({
 
 export const topItemsQuery = summaryQuery.extend({
   limit: z.coerce.number().int().min(1).max(50).default(8),
-  by: z.enum(['qty', 'amount']).default('qty'),
+  by: z.enum(['qty', 'amount', 'recent']).default('qty'),
 });

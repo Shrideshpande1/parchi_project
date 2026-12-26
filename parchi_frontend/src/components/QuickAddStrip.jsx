@@ -14,7 +14,9 @@ import { tapSuccess } from '../lib/haptics.js';
  */
 export function QuickAddStrip({ onPick, limit = 12, className = '' }) {
   const t = useT();
-  const recent = useTopItems('month', limit);
+  // 'recent', not 'qty': the thing just billed belongs at the left edge where
+  // the thumb already is, not pushed off the right by a month's best seller
+  const recent = useTopItems('month', limit, 'recent');
 
   // still on sale, and still has a price to bill at
   const items = useMemo(
@@ -22,7 +24,8 @@ export function QuickAddStrip({ onPick, limit = 12, className = '' }) {
     [recent.data]
   );
 
-  if (!items.length) return null;
+  // nothing to show yet and nothing on the way: take up no room at all
+  if (!items.length && !recent.isLoading) return null;
 
   return (
     <section className={`flex flex-col gap-gutter-sm ${className}`}>
@@ -31,6 +34,14 @@ export function QuickAddStrip({ onPick, limit = 12, className = '' }) {
       </h2>
       <div className="-mx-gutter-lg px-gutter-lg overflow-x-auto">
         <div className="flex gap-gutter-sm w-max pb-1">
+          {recent.isLoading &&
+            Array.from({ length: 6 }).map((_, i) => (
+              <div
+                key={`s${i}`}
+                className="w-20 aspect-square shrink-0 rounded-lg shimmer
+                  bg-light-surface-container dark:bg-dark-surface-container"
+              />
+            ))}
           {items.map((r, i) => (
             <button
               key={String(r.itemId)}
