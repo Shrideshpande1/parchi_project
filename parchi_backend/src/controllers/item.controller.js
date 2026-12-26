@@ -56,15 +56,22 @@ export const createItem = asyncHandler(async (req, res) => {
     if (!category) throw ApiError.badRequest('Pick a category that exists');
   }
 
+  // Both the default name and the default sort order are "how many are
+  // already here", and each used to ask the database separately -- the same
+  // count, twice, in series. One answer serves both.
+  let count = null;
+  const countOnce = async () => {
+    if (count === null) count = await Item.countDocuments({ shopId: req.shopId, categoryId });
+    return count;
+  };
+
   // "name is optional -- defaults to Category + number"
   let name = body.name;
   if (!name) {
-    const n = await Item.countDocuments({ shopId: req.shopId, categoryId });
-    name = `${category ? category.name : 'Item'} ${n + 1}`;
+    name = `${category ? category.name : 'Item'} ${(await countOnce()) + 1}`;
   }
 
-  const sortOrder =
-    body.sortOrder ?? (await Item.countDocuments({ shopId: req.shopId, categoryId }));
+  const sortOrder = body.sortOrder ?? (await countOnce());
 
   // created empty, then stocked through applyStock so the opening count
   // shows up in the item's stock history like every other change

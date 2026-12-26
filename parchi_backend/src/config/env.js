@@ -24,6 +24,11 @@ export const env = {
 
   mongoUri: req('MONGODB_URI', 'mongodb://127.0.0.1:27017/chitti'),
   useTransactions: (process.env.MONGO_TRANSACTIONS ?? 'true') !== 'false',
+  // Vercel and the like set this; a long-running server does not
+  isServerless: Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME),
+  // build indexes on connect. Off by default: on a serverless deployment that
+  // is a per-cold-start cost, and indexes change far less often than requests
+  syncIndexes: process.env.SYNC_INDEXES === '1',
 
   googleClientId: process.env.GOOGLE_CLIENT_ID || '',
   accessSecret: req('JWT_ACCESS_SECRET', 'dev-access-secret-change-me'),

@@ -277,20 +277,42 @@ export async function voidBill({ bill, user, reason = '', session = null }) {
 /** Applies signed stock changes and writes one stockMoves row per item. */
 export async function applyStock({ shopId, moves, reason, billId = null, note = '', userId, at = new Date(), session = null }) {
   const opts = session ? { session } : {};
-  const written = [];
+  if (!moves.length) return [];
 
+  // This used to be one findOneAndUpdate per line, awaited in turn. On a
+  // ten-line bill that is ten round trips to Atlas, one after another, and
+  // over a long link it was most of what "Save Bill" cost. The same work is
+  // three round trips now whatever the bill's length: read the lines, apply
+  // every change in one bulkWrite, write the history in one insertMany.
+  const ids = moves.map((m) => m.itemId);
+  const found = await Item.find({ _id: { $in: ids }, shopId })
+    .select('_id stock')
+    .session(session || null)
+    .lean();
+  const stockBefore = new Map(found.map((i) => [String(i._id), i.stock]));
+
+  const ops = [];
+  const written = [];
+  // stock is still moved with $inc, so two tills selling at once cannot lose a
+  // change. Only the stockAfter recorded in the history is read-then-written,
+  // and that is a log line, not the count the shop runs on.
+  const running = new Map();
   for (const m of moves) {
-    const updated = await Item.findOneAndUpdate(
-      { _id: m.itemId, shopId },
-      { $inc: { stock: m.change } },
-      { new: true, ...opts }
-    );
-    if (!updated) continue;
+    const key = String(m.itemId);
+    if (!stockBefore.has(key)) continue; // the item is gone; its line still bills
+    const after = (running.has(key) ? running.get(key) : stockBefore.get(key)) + m.change;
+    running.set(key, after);
+    ops.push({
+      updateOne: {
+        filter: { _id: m.itemId, shopId },
+        update: { $inc: { stock: m.change } },
+      },
+    });
     written.push({
       shopId,
-      itemId: updated._id,
+      itemId: m.itemId,
       change: m.change,
-      stockAfter: updated.stock,
+      stockAfter: after,
       reason,
       billId,
       note,
@@ -299,7 +321,9 @@ export async function applyStock({ shopId, moves, reason, billId = null, note = 
     });
   }
 
-  if (written.length) await StockMove.insertMany(written, { ...opts, ordered: true });
+  if (!ops.length) return [];
+  await Item.bulkWrite(ops, { ordered: false, ...opts });
+  await StockMove.insertMany(written, { ...opts, ordered: true });
   return written;
 }
 

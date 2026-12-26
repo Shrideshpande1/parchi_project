@@ -19,7 +19,8 @@
     "test:password": "node tests/password.mjs",
     "test:packs": "node tests/packs.mjs",
     "test:images": "node tests/images.mjs",
-    "seed:catalogue": "node src/scripts/seedCatalogue.js"
+    "seed:catalogue": "node src/scripts/seedCatalogue.js",
+    "sync:indexes": "node src/scripts/syncIndexes.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
