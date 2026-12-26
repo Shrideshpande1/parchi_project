@@ -50,7 +50,10 @@ export function ItemSheet({ open, onClose, item, categoryId, defaultName = '', o
             barcode: item.barcode || '',
             categoryId: item.categoryId || categoryId || '',
           }
-        : { ...blank, categoryId: categoryId || categories[0]?.id || '' }
+        : // No category is a real answer, not a missing one: the counter sells
+          // plenty that fits none of the shelves. Defaulting to whatever
+          // category happened to be first filed those under a lie.
+          { ...blank, categoryId: categoryId || '' }
     );
     setErrors({});
     setShowMore(false);
@@ -64,7 +67,7 @@ export function ItemSheet({ open, onClose, item, categoryId, defaultName = '', o
     setErrors({});
     try {
       const body = {
-        categoryId: form.categoryId,
+        categoryId: form.categoryId || null,
         name: form.name.trim() || undefined, // blank -> server names it "Category N"
         localName: form.localName.trim(),
         imageUrl: form.imageUrl || '',
@@ -110,7 +113,7 @@ export function ItemSheet({ open, onClose, item, categoryId, defaultName = '', o
       onClose={onClose}
       title={editing ? t('sheet.editItem') : t('sheet.addItem')}
       footer={
-        <Button full loading={saving} disabled={!form.categoryId || !form.price} onClick={save}>
+        <Button full loading={saving} disabled={!form.price} onClick={save}>
           {t('sheet.saveItem')}
         </Button>
       }
@@ -140,7 +143,10 @@ export function ItemSheet({ open, onClose, item, categoryId, defaultName = '', o
           value={form.categoryId}
           error={errors.categoryId}
           onChange={(e) => set({ categoryId: e.target.value })}
-          options={categories.map((c) => ({ value: c.id, label: c.name }))}
+          options={[
+            { value: '', label: t('home.other') },
+            ...categories.map((c) => ({ value: c.id, label: c.name })),
+          ]}
         />
       )}
 

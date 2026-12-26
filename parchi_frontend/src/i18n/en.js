@@ -30,6 +30,7 @@ export default {
   home: {
     makeBill: 'Make Bill', quickAdd: 'Quick add', searchPlaceholder: 'Search items or categories…',
     categories: 'Categories', addCategory: 'Add Category',
+    other: 'Other',
     empty: 'No categories yet', emptyCta: 'Add your first category',
     todaySummary: '{total} · {count} bills', runningLow: 'Running low',
   },
@@ -133,6 +134,8 @@ export default {
   },
   stock: {
     title: 'Stock', lowCount: '{count} items running low', addItem: 'Add Item',
+    setStock: 'Stock for {name}',
+    nowHave: 'Now:',
     allItems: 'All Items ({count})', runningLow: 'Running Low ({count})',
     low: 'Low', out: 'Out of stock', empty: 'No items yet',
   },

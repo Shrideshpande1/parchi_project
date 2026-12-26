@@ -30,6 +30,7 @@ export default {
   home: {
     makeBill: 'बिल बनाएँ', quickAdd: 'झटपट जोड़ें', searchPlaceholder: 'चीज़ या प्रकार खोजें…',
     categories: 'प्रकार', addCategory: 'प्रकार जोड़ें',
+    other: 'अन्य',
     empty: 'अभी कोई प्रकार नहीं', emptyCta: 'पहला प्रकार जोड़ें',
     todaySummary: '{total} · {count} बिल', runningLow: 'कम बचा है',
   },
@@ -133,6 +134,8 @@ export default {
   },
   stock: {
     title: 'स्टॉक', lowCount: '{count} चीज़ें कम हैं', addItem: 'चीज़ जोड़ें',
+    setStock: '{name} का स्टॉक',
+    nowHave: 'अभी:',
     allItems: 'सभी ({count})', runningLow: 'कम बचा ({count})',
     low: 'कम', out: 'खत्म', empty: 'अभी कोई चीज़ नहीं',
   },

@@ -30,6 +30,7 @@ export default {
   home: {
     makeBill: 'बिल बनवा', quickAdd: 'पटकन जोडा', searchPlaceholder: 'वस्तू किंवा प्रकार शोधा…',
     categories: 'प्रकार', addCategory: 'प्रकार जोडा',
+    other: 'इतर',
     empty: 'अजून प्रकार नाहीत', emptyCta: 'पहिला प्रकार जोडा',
     todaySummary: '{total} · {count} बिले', runningLow: 'कमी शिल्लक',
   },
@@ -133,6 +134,8 @@ export default {
   },
   stock: {
     title: 'साठा', lowCount: '{count} वस्तू कमी आहेत', addItem: 'वस्तू जोडा',
+    setStock: '{name} चा साठा',
+    nowHave: 'आता:',
     allItems: 'सर्व ({count})', runningLow: 'कमी शिल्लक ({count})',
     low: 'कमी', out: 'संपले', empty: 'अजून वस्तू नाहीत',
   },

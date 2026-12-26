@@ -24,12 +24,21 @@ export const listCategories = asyncHandler(async (req, res) => {
     counts = new Map(rows.map((r) => [String(r._id), r]));
   }
 
+  // The $group above already has a row keyed null: everything the shop sells
+  // that fits none of its shelves. It was computed and thrown away, so the app
+  // had no way to know those items existed. Reported as its own bucket, which
+  // the client shows as "Other" -- no extra query to find out.
+  const loose = counts.get('null');
+
   res.json({
     categories: cats.map((c) => {
       const base = c.toPublic();
       const n = counts.get(String(c._id));
       return withCounts ? { ...base, itemCount: n?.items || 0, lowStockCount: n?.low || 0 } : base;
     }),
+    ...(withCounts
+      ? { uncategorised: { itemCount: loose?.items || 0, lowStockCount: loose?.low || 0 } }
+      : {}),
   });
 });
 

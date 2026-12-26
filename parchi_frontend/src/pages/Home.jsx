@@ -8,7 +8,7 @@ import { Icon } from '../components/ui/Icon.jsx';
 import { EmptyState, ErrorState, TileSkeleton } from '../components/ui/Feedback.jsx';
 import { CategorySheet } from '../components/CategorySheet.jsx';
 import { ItemSheet } from '../components/ItemSheet.jsx';
-import { useCategories, useItemSearch, useSummary, useLowStock } from '../hooks/useQueries.js';
+import { useCategories, useItemSearch, useSummary, useLowStock, useUncategorised } from '../hooks/useQueries.js';
 import { useDebounced } from '../hooks/useDebounced.js';
 import { useT } from '../i18n/index.jsx';
 import { useAuthStore, useShop, useIsOwner } from '../store/authStore.js';
@@ -32,6 +32,8 @@ export default function Home() {
   const [itemSheet, setItemSheet] = useState(false);
 
   const categories = useCategories({ withCounts: true });
+  // whatever has no shelf of its own still has to be reachable
+  const loose = useUncategorised();
   const summary = useSummary('today');
   const lowStock = useLowStock();
   const results = useItemSearch(search);
@@ -180,6 +182,18 @@ export default function Home() {
                   onClick={() => navigate(`/c/${c.id}`)}
                 />
               ))}
+              {/* Items with no category used to be unreachable from here: the
+                  grid only knew about shelves. This is the shelf for the rest. */}
+              {!searching && (loose.data?.itemCount ?? 0) > 0 && (
+                <Tile
+                  key="none"
+                  index={matchingCategories.length}
+                  icon="inbox"
+                  name={t('home.other')}
+                  right={loose.data.itemCount}
+                  onClick={() => navigate('/c/none')}
+                />
+              )}
             </div>
           ) : (
             <div className="flex flex-col gap-gutter-md">

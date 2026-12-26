@@ -26,10 +26,15 @@ export default function CategoryPage() {
   const [itemSheet, setItemSheet] = useState(false);
   const [editCategory, setEditCategory] = useState(false);
 
+  // "none" is not a category, it is the absence of one: the shelf for
+  // everything the shop sells that fits none of the others. The API already
+  // filters on it; there is simply no record to fetch.
+  const loose = id === 'none';
+
   const category = useQuery({
     queryKey: ['category', shopId, id],
     queryFn: () => api.categories.get(id),
-    enabled: Boolean(id && shopId),
+    enabled: Boolean(id && shopId && !loose),
     select: (d) => d.category,
   });
 
@@ -39,7 +44,7 @@ export default function CategoryPage() {
   return (
     <Screen>
       <AppBar
-        title={category.data?.name || t('home.categories')}
+        title={loose ? t('home.other') : category.data?.name || t('home.categories')}
         subtitle={
           category.data?.localName ||
           // while searching the count is the match count, not the shelf's
@@ -47,7 +52,8 @@ export default function CategoryPage() {
         }
         back={() => navigate(-1)}
         actions={
-          isOwner ? (
+          // there is nothing to rename or recolour about "no category"
+          isOwner && !loose ? (
             <IconButton icon="edit" label={t('common.edit')} size={44} onClick={() => setEditCategory(true)} />
           ) : null
         }
@@ -94,7 +100,14 @@ export default function CategoryPage() {
         )}
       </PageBody>
 
-      <ItemSheet open={itemSheet} onClose={() => setItemSheet(false)} categoryId={id} />
+      {/* undefined, not "none": the sheet reads a falsy categoryId as "ask
+          me", and asking is right here -- this shelf has no id to pin an
+          item to */}
+      <ItemSheet
+        open={itemSheet}
+        onClose={() => setItemSheet(false)}
+        categoryId={loose ? undefined : id}
+      />
       <CategorySheet
         open={editCategory}
         onClose={() => {

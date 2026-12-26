@@ -4,6 +4,7 @@ import { Screen, AppBar, PageBody } from '../components/layout/Shell.jsx';
 import { Button } from '../components/ui/Button.jsx';
 import { Icon } from '../components/ui/Icon.jsx';
 import { Stepper } from '../components/ui/Stepper.jsx';
+import { NumPad } from '../components/ui/NumPad.jsx';
 import { ErrorState, Spinner } from '../components/ui/Feedback.jsx';
 import { ItemSheet } from '../components/ItemSheet.jsx';
 import { useItem, useCatalogueInvalidator } from '../hooks/useQueries.js';
@@ -26,6 +27,8 @@ export default function ItemDetail() {
 
   const [sheet, setSheet] = useState(false);
   const [busy, setBusy] = useState(false);
+  // a sack of a thousand is a number to type, not a thousand taps on +
+  const [pad, setPad] = useState(false);
 
   const { data: item, isLoading, isError, error, refetch } = useItem(id);
 
@@ -172,8 +175,9 @@ export default function ItemDetail() {
                   label={item.name}
                   value={item.stock}
                   min={0}
+                  max={999999}
                   onChange={changeStock}
-                  editable
+                  onTapValue={() => setPad(true)}
                 />
               </div>
             </div>
@@ -195,6 +199,21 @@ export default function ItemDetail() {
           {t('item.addToBill')}
         </Button>
       </footer>
+
+      <NumPad
+        open={pad}
+        onClose={() => setPad(false)}
+        onSubmit={(value) => {
+          setPad(false);
+          changeStock(Math.max(0, Math.round(value)));
+        }}
+        title={t('stock.setStock', { name: item.name })}
+        subtitle={`${t('stock.nowHave')} ${item.stock} ${unitLabel(item, { short: true })}`}
+        initial={String(item.stock ?? 0)}
+        suffix={unitLabel(item, { short: true })}
+        allowDecimal={false}
+        quick={[10, 25, 50, 100, 500, 1000].map((n) => ({ label: String(n), value: n }))}
+      />
 
       <ItemSheet
         open={sheet}

@@ -19,6 +19,24 @@ export function useCategories(params = { withCounts: true }) {
   });
 }
 
+/**
+ * How much the shop sells that fits none of its shelves.
+ *
+ * Same query key as useCategories({ withCounts: true }), so this reads the
+ * answer already in the cache rather than asking again -- the count rides
+ * along on a request the home screen makes anyway.
+ */
+export function useUncategorised() {
+  const shopId = useShopKey();
+  return useQuery({
+    queryKey: ['categories', shopId, { withCounts: true }],
+    queryFn: () => api.categories.list({ withCounts: true }),
+    enabled: Boolean(shopId),
+    select: (d) => d.uncategorised || { itemCount: 0, lowStockCount: 0 },
+    staleTime: 60_000,
+  });
+}
+
 export function useItems(params = {}, { enabled = true } = {}) {
   const shopId = useShopKey();
   return useQuery({

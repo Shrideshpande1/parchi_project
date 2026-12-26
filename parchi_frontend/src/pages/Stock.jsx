@@ -4,6 +4,7 @@ import { Screen, AppBar, PageBody } from '../components/layout/Shell.jsx';
 import { Button, Chip } from '../components/ui/Button.jsx';
 import { SearchInput } from '../components/ui/Field.jsx';
 import { Stepper } from '../components/ui/Stepper.jsx';
+import { NumPad } from '../components/ui/NumPad.jsx';
 import { Icon } from '../components/ui/Icon.jsx';
 import { EmptyState, ErrorState, RowSkeleton } from '../components/ui/Feedback.jsx';
 import { ItemSheet } from '../components/ItemSheet.jsx';
@@ -24,6 +25,9 @@ export default function Stock() {
   const [params, setParams] = useSearchParams();
 
   const [lowOnly, setLowOnly] = useState(params.get('low') === '1');
+  // Restocking a sack of a thousand is not a thousand taps on +, so the
+  // number itself opens a keypad: { item, stock }
+  const [pad, setPad] = useState(null);
   const [query, setQuery] = useState('');
   const search = useDebounced(query.trim(), 300);
   const [sheetItem, setSheetItem] = useState(null);
@@ -170,7 +174,9 @@ export default function Stock() {
                       label={item.name}
                       value={stock}
                       min={0}
+                      max={999999}
                       onChange={(next) => changeStock(item, next)}
+                      onTapValue={() => setPad({ item, stock })}
                     />
                   ) : (
                     <span className="font-mono text-mono-lg tabular-nums px-2">{stock}</span>
@@ -191,6 +197,25 @@ export default function Stock() {
           />
         )}
       </PageBody>
+
+      <NumPad
+        open={Boolean(pad)}
+        onClose={() => setPad(null)}
+        onSubmit={(value) => {
+          if (pad) changeStock(pad.item, Math.max(0, Math.round(value)));
+          setPad(null);
+        }}
+        title={pad ? t('stock.setStock', { name: pad.item.name }) : ''}
+        subtitle={
+          pad
+            ? `${t('stock.nowHave')} ${pad.stock} ${unitLabel(pad.item, { short: true })}`
+            : ''
+        }
+        initial={pad ? String(pad.stock) : ''}
+        suffix={pad ? unitLabel(pad.item, { short: true }) : ''}
+        allowDecimal={false}
+        quick={[10, 25, 50, 100, 500, 1000].map((n) => ({ label: String(n), value: n }))}
+      />
 
       <ItemSheet
         open={sheetOpen}
